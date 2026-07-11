@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.flightfinder/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log

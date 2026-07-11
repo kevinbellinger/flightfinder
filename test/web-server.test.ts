@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { createFlightfinderServer } from "../src/web-server.js";
+
+test("web API clarifies, confirms, runs, and lists a search", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "flightfinder-web-"));
+  const server = createFlightfinderServer({
+    providerName: "fixture",
+    databasePath: join(directory, "history.sqlite"),
+    resultsDirectory: join(directory, "results"),
+    webRoot: resolve("web"),
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${address.port}`;
+  const call = async (path: string, init?: RequestInit) => {
+    const response = await fetch(`${base}${path}`, {
+      headers: { "content-type": "application/json" },
+      ...init,
+    });
+    if (!response.ok) {
+      assert.fail(`${response.status} ${await response.text()}`);
+    }
+    return response.json();
+  };
+
+  try {
+    let job = await call("/api/jobs", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "cheapest business return from OSL to SYD in March 2027",
+        providerName: "fixture",
+      }),
+    });
+    assert.equal(job.status, "clarifying");
+    assert.equal(job.clarification.field, "stayNights");
+
+    job = await call(`/api/jobs/${job.id}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ answer: "12-14 nights" }),
+    });
+    assert.equal(job.status, "ready");
+    assert.equal(job.request.cabins[0], "BUSINESS");
+
+    job = await call(`/api/jobs/${job.id}/confirm`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(job.status, "running");
+
+    for (let attempt = 0; attempt < 50 && job.status === "running"; attempt++) {
+      await new Promise((done) => setTimeout(done, 20));
+      job = await call(`/api/jobs/${job.id}`);
+    }
+    assert.equal(job.status, "completed");
+    assert.ok(job.result.results.cheapestFare);
+
+    const history = await call("/api/history");
+    assert.equal(history.length, 1);
+    assert.equal(history[0].runId, job.result.runId);
+  } finally {
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    );
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,51 @@
+{
+  "origins": ["OSL"],
+  "destinations": ["LHR", "CDG"],
+  "trip": {
+    "type": "round_trip",
+    "dates": {
+      "mode": "exact",
+      "pairs": [
+        {"departure": "2027-03-10", "return": "2027-03-15"},
+        {"departure": "2027-03-11", "return": "2027-03-16"}
+      ]
+    }
+  },
+  "cabins": ["ECONOMY", "BUSINESS"],
+  "airlines": {
+    "include": [],
+    "exclude": []
+  },
+  "alliances": {
+    "include": [],
+    "exclude": []
+  },
+  "passengers": {
+    "adults": 1,
+    "children": 0,
+    "infants_in_seat": 0,
+    "infants_on_lap": 0
+  },
+  "constraints": {
+    "max_stops_per_direction": 1,
+    "max_total_duration_minutes": 1440,
+    "allow_self_transfer": false,
+    "allow_mixed_cabin": true
+  },
+  "cost_model": {
+    "currency": "NOK",
+    "point_of_sale": "NO",
+    "language": "en-GB",
+    "value_of_time_per_hour": 150,
+    "stop_penalty": 300,
+    "self_transfer_penalty": 1500,
+    "airport_costs": {}
+  },
+  "search_budget": {
+    "max_operations": 20,
+    "max_parallel_searches": 2,
+    "max_date_candidates": 4,
+    "results_per_search": 2,
+    "verify_top": 3
+  }
+}

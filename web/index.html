@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flightfinder</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #172126;
+        --muted: #64747c;
+        --line: #dce5e8;
+        --surface: #ffffff;
+        --canvas: #f3f7f6;
+        --brand: #005f61;
+        --brand-dark: #004649;
+        --accent: #e9a23b;
+        --success: #147a57;
+        --danger: #b53f45;
+        font-family:
+          Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at 15% 0%, #dff1ec 0, transparent 32rem),
+          var(--canvas);
+      }
+      button, input, textarea, select { font: inherit; }
+      button { cursor: pointer; }
+      .shell { width: min(1180px, calc(100% - 32px)); margin: 0 auto; }
+      header { padding: 34px 0 24px; }
+      .brand { display: flex; align-items: center; gap: 12px; }
+      .logo {
+        display: grid; place-items: center; width: 42px; height: 42px;
+        border-radius: 13px; color: white; background: var(--brand);
+        font-size: 22px; transform: rotate(-8deg);
+      }
+      h1 { margin: 0; font-size: 26px; letter-spacing: -0.03em; }
+      header p { margin: 6px 0 0 54px; color: var(--muted); }
+      main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .75fr); gap: 22px; padding-bottom: 48px; }
+      .panel {
+        background: color-mix(in srgb, var(--surface) 94%, transparent);
+        border: 1px solid var(--line); border-radius: 20px;
+        box-shadow: 0 18px 45px rgba(28, 55, 55, .07);
+      }
+      .composer { padding: 22px; }
+      .composer label, .section-title { display: block; font-size: 13px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+      textarea {
+        width: 100%; min-height: 112px; resize: vertical; margin: 10px 0 14px;
+        padding: 15px 16px; border: 1px solid var(--line); border-radius: 14px;
+        color: var(--ink); background: #fbfdfc; line-height: 1.5;
+      }
+      textarea:focus, input:focus, select:focus { outline: 3px solid rgba(0, 95, 97, .13); border-color: var(--brand); }
+      .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+      select, input {
+        min-height: 44px; padding: 0 12px; border: 1px solid var(--line);
+        border-radius: 11px; background: white; color: var(--ink);
+      }
+      .primary, .secondary {
+        min-height: 44px; border: 0; border-radius: 11px; padding: 0 17px; font-weight: 720;
+      }
+      .primary { color: white; background: var(--brand); }
+      .primary:hover { background: var(--brand-dark); }
+      .primary:disabled { opacity: .5; cursor: wait; }
+      .secondary { color: var(--brand); background: #e4f1ef; }
+      .conversation { margin-top: 18px; display: grid; gap: 10px; }
+      .message { max-width: 86%; padding: 11px 13px; border-radius: 14px; line-height: 1.45; white-space: pre-wrap; }
+      .message.user { justify-self: end; background: var(--brand); color: white; border-bottom-right-radius: 4px; }
+      .message.assistant { justify-self: start; background: #edf3f2; border-bottom-left-radius: 4px; }
+      .answer-row { display: flex; gap: 9px; margin-top: 12px; }
+      .answer-row input { flex: 1; }
+      .preview { margin-top: 16px; padding: 15px; border-radius: 14px; background: #f7faf9; border: 1px solid var(--line); }
+      .preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 20px; margin: 12px 0 15px; }
+      .preview-grid span { display: block; color: var(--muted); font-size: 12px; }
+      .preview-grid strong { display: block; margin-top: 2px; }
+      .status { display: flex; gap: 10px; align-items: center; margin-top: 16px; color: var(--muted); }
+      .spinner { width: 18px; height: 18px; border: 2px solid #bed0ce; border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .results { margin-top: 18px; display: grid; gap: 12px; }
+      .result-card { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: white; }
+      .result-head { display: flex; justify-content: space-between; gap: 14px; align-items: start; }
+      .route { font-size: 21px; font-weight: 780; letter-spacing: -.02em; }
+      .cabin { color: var(--muted); font-size: 13px; margin-top: 3px; }
+      .fare { text-align: right; font-size: 22px; font-weight: 800; color: var(--brand); white-space: nowrap; }
+      .fare small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+      .facts { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 14px 0; color: var(--muted); font-size: 13px; }
+      .cost-note { padding: 10px 12px; border-radius: 10px; background: #f5f8f7; color: var(--muted); font-size: 13px; }
+      .card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 13px; }
+      a { color: var(--brand); font-weight: 700; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      aside { padding: 20px; align-self: start; }
+      .history { display: grid; gap: 10px; margin-top: 14px; }
+      .history-item { width: 100%; text-align: left; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: white; }
+      .history-item:hover { border-color: #9bb9b6; }
+      .history-route { font-weight: 750; }
+      .history-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; color: var(--muted); font-size: 12px; }
+      .empty { color: var(--muted); padding: 18px 0; }
+      .error { margin-top: 14px; color: var(--danger); background: #fff0f0; border-radius: 11px; padding: 11px; }
+      .hidden { display: none !important; }
+      @media (max-width: 820px) {
+        main { grid-template-columns: 1fr; }
+        header p { margin-left: 0; }
+        .preview-grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="shell">
+      <div class="brand"><div class="logo">✈</div><h1>Flightfinder</h1></div>
+      <p>Search broad markets, compare real fares, and keep the cost model secondary.</p>
+    </header>
+    <main class="shell">
+      <section>
+        <div class="panel composer">
+          <label for="query">Describe your trip</label>
+          <textarea id="query">Cheapest business class return flight to a major Australian airport in March 2027, departing from a major European airport</textarea>
+          <div class="row">
+            <button class="primary" id="interpret">Interpret request</button>
+            <select id="provider" aria-label="Provider">
+              <option value="live">Live fares</option>
+              <option value="fixture">Demo data</option>
+            </select>
+          </div>
+          <div id="conversation" class="conversation"></div>
+          <form id="answer-form" class="answer-row hidden">
+            <input id="answer" autocomplete="off" aria-label="Clarification answer" />
+            <button class="secondary" type="submit">Reply</button>
+          </form>
+          <div id="preview" class="preview hidden"></div>
+          <div id="status" class="status hidden"><div class="spinner"></div><span>Searching…</span></div>
+          <div id="error" class="error hidden"></div>
+        </div>
+        <div id="results" class="results"></div>
+      </section>
+      <aside class="panel">
+        <span class="section-title">Recent searches</span>
+        <div id="history" class="history"><div class="empty">Loading history…</div></div>
+      </aside>
+    </main>
+    <script>
+      const elements = Object.fromEntries(
+        ["query","provider","interpret","conversation","answer-form","answer","preview","status","error","results","history"]
+          .map(id => [id, document.getElementById(id)])
+      );
+      let currentJob = null;
+      let pollTimer = null;
+
+      const api = async (path, options = {}) => {
+        const response = await fetch(path, {
+          headers: { "content-type": "application/json", ...(options.headers || {}) },
+          ...options,
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Request failed");
+        return body;
+      };
+      const money = (amount, currency) =>
+        amount == null ? "Unavailable" : new Intl.NumberFormat("en-GB", {
+          style: "currency", currency, maximumFractionDigits: 0,
+        }).format(amount);
+      const date = value => new Intl.DateTimeFormat("en-GB", {
+        day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+      }).format(new Date(value + "T00:00:00Z"));
+      const duration = minutes => `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+      const clear = node => { while (node.firstChild) node.firstChild.remove(); };
+      const text = (tag, value, className) => {
+        const node = document.createElement(tag);
+        node.textContent = value;
+        if (className) node.className = className;
+        return node;
+      };
+      const showError = message => {
+        elements.error.textContent = message;
+        elements.error.classList.toggle("hidden", !message);
+      };
+
+      function renderConversation(job) {
+        clear(elements.conversation);
+        for (const message of job.messages || []) {
+          elements.conversation.append(text("div", message.text, `message ${message.role}`));
+        }
+        elements["answer-form"].classList.toggle("hidden", job.status !== "clarifying");
+        if (job.status === "clarifying") {
+          elements.answer.value = "";
+          elements.answer.focus();
+        }
+      }
+
+      function renderPreview(job) {
+        const request = job.request;
+        elements.preview.classList.toggle("hidden", job.status !== "ready");
+        if (!request || job.status !== "ready") return;
+        clear(elements.preview);
+        elements.preview.append(text("span", "Interpreted request", "section-title"));
+        const grid = text("div", "", "preview-grid");
+        const dates = request.trip.dates;
+        const items = [
+          ["From", request.origins.join(", ")],
+          ["To", request.destinations.join(", ")],
+          ["Cabin", request.cabins.join(", ").replaceAll("_", " ")],
+          ["Departure", `${date(dates.departure_window.start)} – ${date(dates.departure_window.end)}`],
+          ["Trip length", `${dates.stay_nights.min}–${dates.stay_nights.max} nights`],
+          ["Provider", job.providerName === "live" ? "Live fares" : "Demo data"],
+        ];
+        for (const [label, value] of items) {
+          const cell = document.createElement("div");
+          cell.append(text("span", label), text("strong", value));
+          grid.append(cell);
+        }
+        elements.preview.append(grid);
+        const button = text("button", "Start search", "primary");
+        button.addEventListener("click", confirmSearch);
+        elements.preview.append(button);
+      }
+
+      function resultCard(result, label = "Best fare") {
+        const card = text("article", "", "result-card");
+        const head = text("div", "", "result-head");
+        const title = document.createElement("div");
+        title.append(text("div", result.route, "route"));
+        title.append(text("div", `${result.cabin.replaceAll("_", " ")} · ${label}`, "cabin"));
+        const fare = text("div", money(result.fare.amount, result.fare.currency), "fare");
+        fare.append(text("small", `${result.fare.status} fare`));
+        head.append(title, fare);
+        card.append(head);
+        const facts = text("div", "", "facts");
+        [
+          `${date(result.departure)} → ${date(result.return)}`,
+          duration(result.durationMinutes),
+          `${result.stops} total stops`,
+          result.airlines.join(", "),
+          result.mixedCabin ? "Mixed cabin" : "Single cabin",
+        ].forEach(value => facts.append(text("span", value)));
+        card.append(facts);
+        card.append(text(
+          "div",
+          `Cost-model value: ${money(result.costModel.generalizedCost, result.fare.currency)}`,
+          "cost-note",
+        ));
+        const actions = text("div", "", "card-actions");
+        const signal = result.valueSignal?.classification?.replaceAll("_", " ") || "";
+        actions.append(text("span", signal, "cabin"));
+        if (result.bookingUrl) {
+          try {
+            const booking = new URL(result.bookingUrl);
+            if (booking.protocol === "https:" || booking.protocol === "http:") {
+              const link = text("a", "Open booking ↗");
+              link.href = booking.href;
+              link.target = "_blank";
+              link.rel = "noreferrer";
+              actions.append(link);
+            }
+          } catch (error) {
+            console.warn("Ignoring invalid booking URL", error);
+          }
+        }
+        card.append(actions);
+        return card;
+      }
+
+      function renderResult(output) {
+        clear(elements.results);
+        const primary = output?.results?.cheapestFare;
+        if (!primary) {
+          elements.results.append(text("div", "No matching fares were returned.", "panel composer empty"));
+          return;
+        }
+        elements.results.append(resultCard(primary));
+        const generalized = output.results.bestGeneralizedCost;
+        if (generalized && (generalized.route !== primary.route || generalized.fare.amount !== primary.fare.amount)) {
+          elements.results.append(resultCard(generalized, "Best cost-model value"));
+        }
+        const full = text("a", "View complete JSON results");
+        full.href = `/api/results/${output.runId}`;
+        full.target = "_blank";
+        const footer = text("div", "", "result-card");
+        footer.append(
+          text("div", `${output.candidateCount} candidates · ${output.coverage.completedSearchTasks} searches completed`, "cabin"),
+          full,
+        );
+        elements.results.append(footer);
+      }
+
+      function renderJob(job) {
+        currentJob = job;
+        renderConversation(job);
+        renderPreview(job);
+        elements.status.classList.toggle("hidden", job.status !== "running");
+        showError(job.error || "");
+        if (job.status === "completed") {
+          clearInterval(pollTimer);
+          renderResult(job.result);
+          loadHistory();
+        } else if (job.status === "failed") {
+          clearInterval(pollTimer);
+        }
+      }
+
+      async function begin() {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        showError("");
+        elements.interpret.disabled = true;
+        clear(elements.results);
+        try {
+          const job = await api("/api/jobs", {
+            method: "POST",
+            body: JSON.stringify({
+              text: elements.query.value,
+              providerName: elements.provider.value,
+            }),
+          });
+          renderJob(job);
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          elements.interpret.disabled = false;
+        }
+      }
+
+      async function answer(event) {
+        event.preventDefault();
+        if (!currentJob) return;
+        try {
+          const job = await api(`/api/jobs/${currentJob.id}/answer`, {
+            method: "POST",
+            body: JSON.stringify({ answer: elements.answer.value }),
+          });
+          renderJob(job);
+        } catch (error) {
+          showError(error.message);
+        }
+      }
+
+      async function confirmSearch() {
+        if (!currentJob) return;
+        try {
+          const job = await api(`/api/jobs/${currentJob.id}/confirm`, {
+            method: "POST", body: "{}",
+          });
+          renderJob(job);
+          const jobId = job.id;
+          pollTimer = setInterval(async () => {
+            try { renderJob(await api(`/api/jobs/${jobId}`)); }
+            catch (error) { showError(error.message); }
+          }, 2500);
+        } catch (error) {
+          showError(error.message);
+        }
+      }
+
+      async function loadHistory() {
+        try {
+          const items = await api("/api/history");
+          clear(elements.history);
+          if (!items.length) {
+            elements.history.append(text("div", "No completed searches yet.", "empty"));
+            return;
+          }
+          for (const item of items.slice(0, 12)) {
+            const result = item.results.cheapestFare;
+            if (!result) continue;
+            const button = text("button", "", "history-item");
+            button.append(text(
+              "div",
+              `${result.route}${item.provider === "fixture" ? " · DEMO" : ""}`,
+              "history-route",
+            ));
+            const meta = text("div", "", "history-meta");
+            meta.append(
+              text("span", result.cabin.replaceAll("_", " ")),
+              text("strong", money(result.fare.amount, result.fare.currency)),
+            );
+            button.append(meta);
+            button.addEventListener("click", () => renderResult(item));
+            elements.history.append(button);
+          }
+        } catch (error) {
+          elements.history.textContent = error.message;
+        }
+      }
+
+      elements.interpret.addEventListener("click", begin);
+      elements["answer-form"].addEventListener("submit", answer);
+      loadHistory();
+    </script>
+  </body>
+</html>

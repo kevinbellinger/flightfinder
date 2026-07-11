@@ -1,0 +1,33 @@
+{
+  "name": "flightfinder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-airport, flexible-date flight optimizer with good-value detection",
+  "bin": {
+    "flightfinder": "./dist/src/cli.js"
+  },
+  "scripts": {
+    "setup:python": "python3 -m pip install --user uv && python3 -m uv sync",
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "query": "tsx src/cli.ts query",
+    "web": "tsx src/web-server.ts",
+    "web:fixture": "FLIGHTFINDER_PROVIDER=fixture tsx src/web-server.ts",
+    "search:fixture": "tsx src/cli.ts search examples/search.json --provider fixture",
+    "search:live": "tsx src/cli.ts search examples/search.json --provider live",
+    "test": "tsx --test test/**/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.0"
+  }
+}
