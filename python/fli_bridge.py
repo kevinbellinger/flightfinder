@@ -25,6 +25,7 @@ from fli.models import (
 from fli.search import SearchDates, SearchFlights
 
 CONTEXTS: dict[str, tuple[SearchFlights, FlightSearchFilters, tuple[Any, ...]]] = {}
+CONTEXTS_LOCK = Lock()
 METRO_AIRPORTS: dict[str, tuple[str, ...]] = {
     "LON": ("LHR", "LGW", "LCY", "STN", "LTN", "SEN"),
 }
@@ -185,7 +186,8 @@ def search(data: dict[str, Any]) -> list[dict[str, Any]]:
         if not raw:
             continue
         reference = str(uuid.uuid4())
-        CONTEXTS[reference] = (client, filters, raw)
+        with CONTEXTS_LOCK:
+            CONTEXTS[reference] = (client, filters, raw)
         # Return-leg rows carry the aggregate price for the selected round-trip
         # combination; outbound rows only carry the initial "from" price.
         displayed_price = raw[-1].price
@@ -208,7 +210,8 @@ def search(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 def verify(data: dict[str, Any]) -> list[dict[str, Any]]:
     reference = data["providerReference"]
-    context = CONTEXTS.pop(reference, None)
+    with CONTEXTS_LOCK:
+        context = CONTEXTS.pop(reference, None)
     if context is None:
         raise ValueError("Provider search context has expired")
     client, filters, raw = context
@@ -230,9 +233,10 @@ def verify(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 def discard(data: dict[str, Any]) -> int:
     removed = 0
-    for reference in data["providerReferences"]:
-        if CONTEXTS.pop(reference, None) is not None:
-            removed += 1
+    with CONTEXTS_LOCK:
+        for reference in data["providerReferences"]:
+            if CONTEXTS.pop(reference, None) is not None:
+                removed += 1
     return removed
 
 

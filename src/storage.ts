@@ -15,7 +15,7 @@ function median(values: number[]): number {
 function daysToDeparture(date: string): number {
   return Math.max(
     0,
-    Math.round((Date.parse(`${date}T00:00:00Z`) - Date.now()) / 86_400_000),
+    Math.ceil((Date.parse(`${date}T00:00:00Z`) - Date.now()) / 86_400_000),
   );
 }
 
@@ -53,6 +53,7 @@ export class ObservationStore {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.database = new DatabaseSync(path);
     this.database.exec(`
+      PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS search_runs (
         id TEXT PRIMARY KEY,

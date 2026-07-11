@@ -58,14 +58,33 @@ test("CLI emits machine-readable recommendations and persists history", async ()
       { cwd: resolve(".") },
     );
     const output = JSON.parse(stdout) as {
+      runId: string;
       provider: string;
       results: { cheapestFare: unknown };
       fullResultsFile: string;
     };
     assert.equal(output.provider, "fixture");
     assert.ok(output.results.cheapestFare);
-    assert.match(output.fullResultsFile, /\.flightfinder\/results\/.+\.json/);
+    assert.equal(
+      output.fullResultsFile,
+      join(directory, "results", `${output.runId}.json`),
+    );
     assert.ok((await readFile(databasePath)).byteLength > 0);
+    await assert.rejects(
+      execFileAsync(
+        process.execPath,
+        [
+          resolve("node_modules/tsx/dist/cli.mjs"),
+          "src/cli.ts",
+          "search",
+          requestPath,
+          "--providr",
+          "fixture",
+        ],
+        { cwd: resolve(".") },
+      ),
+      /Unknown option: --providr/,
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

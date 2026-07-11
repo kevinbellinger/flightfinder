@@ -1,7 +1,16 @@
 import { z } from "zod";
 import { CABINS } from "./domain.js";
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD")
+  .refine(
+    (value) => {
+      const parsed = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    },
+    { message: "expected a valid calendar date" },
+  );
 const iata = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3}$/, "expected an IATA code");
 const airline = z
   .string()
@@ -9,12 +18,36 @@ const airline = z
   .toUpperCase()
   .regex(/^[A-Z0-9]{2}$/, "expected a two-character airline IATA code");
 const alliance = z.enum(["ONEWORLD", "SKYTEAM", "STAR_ALLIANCE"]);
+const unique = <T>(values: T[]): T[] => [...new Set(values)];
+const airportCosts = z
+  .record(z.string(), z.number().nonnegative())
+  .refine(
+    (costs) => Object.keys(costs).every((code) => /^[A-Z0-9]{3}$/i.test(code.trim())),
+    { message: "airport cost keys must be three-character IATA codes" },
+  )
+  .transform((costs) =>
+    Object.fromEntries(
+      Object.entries(costs).map(([code, cost]) => [code.trim().toUpperCase(), cost]),
+    ),
+  );
 
 const exactTripSchema = z.object({
   type: z.literal("round_trip"),
   dates: z.object({
     mode: z.literal("exact"),
-    pairs: z.array(z.object({ departure: isoDate, return: isoDate })).min(1).max(100),
+    pairs: z
+      .array(z.object({ departure: isoDate, return: isoDate }))
+      .min(1)
+      .max(100)
+      .transform((pairs) =>
+        pairs.filter(
+          (pair, index) =>
+            pairs.findIndex(
+              (candidate) =>
+                candidate.departure === pair.departure && candidate.return === pair.return,
+            ) === index,
+        ),
+      ),
   }),
 });
 
@@ -33,20 +66,20 @@ const flexibleTripSchema = z.object({
 
 export const searchRequestSchema = z
   .object({
-    origins: z.array(iata).min(1).max(20),
-    destinations: z.array(iata).min(1).max(20),
+    origins: z.array(iata).min(1).max(20).transform(unique),
+    destinations: z.array(iata).min(1).max(20).transform(unique),
     trip: z.union([exactTripSchema, flexibleTripSchema]),
-    cabins: z.array(z.enum(CABINS)).min(1).max(4),
+    cabins: z.array(z.enum(CABINS)).min(1).max(4).transform(unique),
     airlines: z
       .object({
-        include: z.array(airline).max(50).default([]),
-        exclude: z.array(airline).max(50).default([]),
+        include: z.array(airline).max(50).transform(unique).default([]),
+        exclude: z.array(airline).max(50).transform(unique).default([]),
       })
       .default({ include: [], exclude: [] }),
     alliances: z
       .object({
-        include: z.array(alliance).max(3).default([]),
-        exclude: z.array(alliance).max(3).default([]),
+        include: z.array(alliance).max(3).transform(unique).default([]),
+        exclude: z.array(alliance).max(3).transform(unique).default([]),
       })
       .default({ include: [], exclude: [] }),
     passengers: z
@@ -78,7 +111,7 @@ export const searchRequestSchema = z
         value_of_time_per_hour: z.number().nonnegative().default(0),
         stop_penalty: z.number().nonnegative().default(0),
         self_transfer_penalty: z.number().nonnegative().default(0),
-        airport_costs: z.record(z.string(), z.number().nonnegative()).default({}),
+        airport_costs: airportCosts.default({}),
       })
       .default({
         currency: "USD",
@@ -129,6 +162,25 @@ export const searchRequestSchema = z
         code: "custom",
         path: ["alliances"],
         message: "the same alliance cannot be both included and excluded",
+      });
+    }
+    const passengerCount =
+      request.passengers.adults +
+      request.passengers.children +
+      request.passengers.infants_in_seat +
+      request.passengers.infants_on_lap;
+    if (passengerCount > 9) {
+      context.addIssue({
+        code: "custom",
+        path: ["passengers"],
+        message: "the total passenger count cannot exceed 9",
+      });
+    }
+    if (request.passengers.infants_on_lap > request.passengers.adults) {
+      context.addIssue({
+        code: "custom",
+        path: ["passengers", "infants_on_lap"],
+        message: "infants on lap cannot exceed the number of adults",
       });
     }
 

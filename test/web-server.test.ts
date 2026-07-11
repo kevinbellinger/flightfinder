@@ -10,6 +10,7 @@ test("web API clarifies, confirms, runs, and lists a search", async () => {
   const directory = await mkdtemp(join(tmpdir(), "flightfinder-web-"));
   const server = createFlightfinderServer({
     providerName: "fixture",
+    allowProviderOverride: false,
     databasePath: join(directory, "history.sqlite"),
     resultsDirectory: join(directory, "results"),
     webRoot: resolve("web"),
@@ -33,10 +34,11 @@ test("web API clarifies, confirms, runs, and lists a search", async () => {
       method: "POST",
       body: JSON.stringify({
         text: "cheapest business return from OSL to SYD in March 2027",
-        providerName: "fixture",
+        providerName: "live",
       }),
     });
     assert.equal(job.status, "clarifying");
+    assert.equal(job.providerName, "fixture");
     assert.equal(job.clarification.field, "stayNights");
 
     job = await call(`/api/jobs/${job.id}/answer`, {
@@ -62,6 +64,57 @@ test("web API clarifies, confirms, runs, and lists a search", async () => {
     const history = await call("/api/history");
     assert.equal(history.length, 1);
     assert.equal(history[0].runId, job.result.runId);
+  } finally {
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    );
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("web API rejects malformed input and does not evict active jobs", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "flightfinder-web-capacity-"));
+  const server = createFlightfinderServer({
+    providerName: "fixture",
+    allowProviderOverride: false,
+    maxJobs: 1,
+    databasePath: join(directory, "history.sqlite"),
+    resultsDirectory: join(directory, "results"),
+    webRoot: resolve("web"),
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    const malformed = await fetch(`${base}/api/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{",
+    });
+    assert.equal(malformed.status, 400);
+
+    const invalid = await fetch(`${base}/api/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: "economy return from OSL to LHR in March 2025 for 5 nights",
+      }),
+    });
+    assert.equal(invalid.status, 422);
+
+    const first = await fetch(`${base}/api/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "business flights" }),
+    });
+    assert.equal(first.status, 201);
+
+    const second = await fetch(`${base}/api/jobs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "first class flights" }),
+    });
+    assert.equal(second.status, 503);
   } finally {
     await new Promise<void>((done, reject) =>
       server.close((error) => (error ? reject(error) : done())),

@@ -21,6 +21,12 @@ type RpcResponse = {
   error?: string;
 };
 
+type PendingRequest = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timeout: NodeJS.Timeout;
+};
+
 type BridgeItinerary = {
   directions: Direction[];
   displayedPrice: number | null;
@@ -28,6 +34,40 @@ type BridgeItinerary = {
   bookingUrl: string | null;
   providerReference: string;
 };
+
+function rpcTimeoutMs(): number {
+  const configured = Number.parseInt(
+    process.env.FLIGHTFINDER_RPC_TIMEOUT_MS ?? "",
+    10,
+  );
+  return Number.isFinite(configured) && configured > 0 ? configured : 60_000;
+}
+
+function httpUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function isFlightSegment(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const segment = value as Partial<Direction["segments"][number]>;
+  return (
+    typeof segment.airline === "string" &&
+    (segment.operatingAirline === null || typeof segment.operatingAirline === "string") &&
+    typeof segment.flightNumber === "string" &&
+    typeof segment.origin === "string" &&
+    typeof segment.destination === "string" &&
+    typeof segment.departureTime === "string" &&
+    typeof segment.arrivalTime === "string" &&
+    typeof segment.durationMinutes === "number" &&
+    Number.isFinite(segment.durationMinutes)
+  );
+}
 
 function locateBridge(): string {
   const candidates = [
@@ -65,10 +105,19 @@ function isBridgeItinerary(value: unknown): value is BridgeItinerary {
         direction != null &&
         typeof direction === "object" &&
         typeof (direction as Partial<Direction>).durationMinutes === "number" &&
+        Number.isFinite((direction as Partial<Direction>).durationMinutes) &&
         typeof (direction as Partial<Direction>).stops === "number" &&
-        Array.isArray((direction as Partial<Direction>).segments),
+        Number.isInteger((direction as Partial<Direction>).stops) &&
+        typeof (direction as Partial<Direction>).selfTransfer === "boolean" &&
+        typeof (direction as Partial<Direction>).mixedCabin === "boolean" &&
+        typeof (direction as Partial<Direction>).overnightLayover === "boolean" &&
+        Array.isArray((direction as Partial<Direction>).segments) &&
+        (direction as Partial<Direction>).segments?.every(isFlightSegment) === true,
     ) &&
+    (item.displayedPrice === null ||
+      (typeof item.displayedPrice === "number" && Number.isFinite(item.displayedPrice))) &&
     typeof item.currency === "string" &&
+    (item.bookingUrl === null || typeof item.bookingUrl === "string") &&
     typeof item.providerReference === "string"
   );
 }
@@ -80,6 +129,7 @@ function isDiscoveredDate(value: unknown): value is DiscoveredDate {
     typeof item.departure === "string" &&
     typeof item.return === "string" &&
     typeof item.price === "number" &&
+    Number.isFinite(item.price) &&
     typeof item.currency === "string"
   );
 }
@@ -90,7 +140,11 @@ function isOffer(value: unknown): value is Offer {
   return (
     typeof item.seller === "string" &&
     typeof item.price === "number" &&
+    Number.isFinite(item.price) &&
     typeof item.currency === "string" &&
+    (item.fareName === null || typeof item.fareName === "string") &&
+    (item.bookingUrl === null || typeof item.bookingUrl === "string") &&
+    typeof item.airlineDirect === "boolean" &&
     item.status === "resolved"
   );
 }
@@ -111,12 +165,10 @@ function fingerprint(item: BridgeItinerary, cabin: string): string {
 
 class PythonBridge {
   private readonly child: ChildProcessWithoutNullStreams;
-  private readonly pending = new Map<
-    number,
-    { resolve: (value: unknown) => void; reject: (error: Error) => void }
-  >();
+  private readonly pending = new Map<number, PendingRequest>();
   private nextId = 1;
   private stderr = "";
+  private unavailable = false;
 
   constructor() {
     const bridge = locateBridge();
@@ -140,14 +192,19 @@ class PythonBridge {
       const pending = this.pending.get(response.id);
       if (!pending) return;
       this.pending.delete(response.id);
+      clearTimeout(pending.timeout);
       if (response.error) pending.reject(new Error(response.error));
       else pending.resolve(response.result);
     });
     this.child.stderr.on("data", (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString()}`.slice(-8_000);
     });
-    this.child.once("error", (error) => this.rejectAll(error));
+    this.child.once("error", (error) => {
+      this.unavailable = true;
+      this.rejectAll(error);
+    });
     this.child.once("exit", (code, signal) => {
+      this.unavailable = true;
       if (this.pending.size === 0) return;
       this.rejectAll(
         new Error(
@@ -159,12 +216,30 @@ class PythonBridge {
     });
   }
 
+  get closed(): boolean {
+    return this.unavailable || this.child.exitCode != null;
+  }
+
   call(method: string, data: unknown): Promise<unknown> {
+    if (this.closed) {
+      return Promise.reject(new Error("Python provider is not running"));
+    }
     const id = this.nextId++;
     return new Promise((resolvePromise, reject) => {
-      this.pending.set(id, { resolve: resolvePromise, reject });
+      const timeout = setTimeout(() => {
+        if (!this.pending.delete(id)) return;
+        reject(
+          new Error(
+            `Python provider ${method} call timed out after ${rpcTimeoutMs()} ms`,
+          ),
+        );
+      }, rpcTimeoutMs());
+      this.pending.set(id, { resolve: resolvePromise, reject, timeout });
       this.child.stdin.write(`${JSON.stringify({ id, method, data })}\n`, (error) => {
         if (!error) return;
+        const pending = this.pending.get(id);
+        if (!pending) return;
+        clearTimeout(pending.timeout);
         this.pending.delete(id);
         reject(error);
       });
@@ -173,14 +248,24 @@ class PythonBridge {
 
   async close(): Promise<void> {
     if (this.child.exitCode != null) return;
+    this.unavailable = true;
     this.child.stdin.end();
     await new Promise<void>((resolvePromise) => {
-      this.child.once("exit", () => resolvePromise());
+      const timeout = setTimeout(() => {
+        this.child.kill();
+      }, 5_000);
+      this.child.once("exit", () => {
+        clearTimeout(timeout);
+        resolvePromise();
+      });
     });
   }
 
   private rejectAll(error: Error): void {
-    for (const request of this.pending.values()) request.reject(error);
+    for (const request of this.pending.values()) {
+      clearTimeout(request.timeout);
+      request.reject(error);
+    }
     this.pending.clear();
   }
 }
@@ -190,7 +275,7 @@ export class FliFlightProvider implements FlightProvider {
   private bridge: PythonBridge | null = null;
 
   private rpc(): PythonBridge {
-    this.bridge ??= new PythonBridge();
+    if (!this.bridge || this.bridge.closed) this.bridge = new PythonBridge();
     return this.bridge;
   }
 
@@ -218,7 +303,7 @@ export class FliFlightProvider implements FlightProvider {
                 price: item.displayedPrice,
                 currency: item.currency,
                 fareName: null,
-                bookingUrl: item.bookingUrl,
+                bookingUrl: httpUrl(item.bookingUrl),
                 airlineDirect: false,
                 status: "displayed",
               },
@@ -284,9 +369,7 @@ export class FliFlightProvider implements FlightProvider {
         offers: [...offers, ...itinerary.offers],
         resolvedPrice: resolved.price,
         bookingUrl:
-          resolved.bookingUrl?.startsWith("http") === true
-            ? resolved.bookingUrl
-            : itinerary.bookingUrl,
+          httpUrl(resolved.bookingUrl) ?? itinerary.bookingUrl,
         verificationError: null,
       };
     } catch (error) {
@@ -303,7 +386,10 @@ export class FliFlightProvider implements FlightProvider {
   }
 
   async close(): Promise<void> {
-    await this.bridge?.close();
-    this.bridge = null;
+    try {
+      await this.bridge?.close();
+    } finally {
+      this.bridge = null;
+    }
   }
 }

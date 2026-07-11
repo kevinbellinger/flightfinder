@@ -81,13 +81,10 @@ export function deduplicate(itineraries: Itinerary[]): Itinerary[] {
             candidate.currency === offer.currency,
         ) === index,
     );
+    const preferred = priceOf(itinerary) < priceOf(prior) ? itinerary : prior;
     byId.set(itinerary.id, {
-      ...prior,
+      ...preferred,
       offers: mergedOffers,
-      displayedPrice: Math.min(
-        prior.displayedPrice ?? Number.POSITIVE_INFINITY,
-        itinerary.displayedPrice ?? Number.POSITIVE_INFINITY,
-      ),
     });
   }
   return [...byId.values()];

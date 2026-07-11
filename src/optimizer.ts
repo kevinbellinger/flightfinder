@@ -107,13 +107,26 @@ export async function optimizeFlights(
       (left.displayedPrice ?? left.reconnaissancePrice ?? Number.POSITIVE_INFINITY) -
       (right.displayedPrice ?? right.reconnaissancePrice ?? Number.POSITIVE_INFINITY),
   );
-  const toVerify = verificationOrder.slice(0, request.search_budget.verify_top);
+  const toVerify = verificationOrder.slice(0, plan.verificationBudget);
   const verified = await parallelMapLimited(
     toVerify,
     Math.min(2, request.search_budget.max_parallel_searches),
-    (item) => provider.verify(item),
+    async (item) => {
+      try {
+        return await provider.verify(item);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`${item.id}/verification: ${message}`);
+        return {
+          ...item,
+          verificationError: `Booking resolution failed: ${message}`,
+        };
+      }
+    },
   );
-  const verifiedById = new Map(verified.map((item) => [item.id, item]));
+  const verifiedById = new Map(
+    toVerify.map((item, index) => [item.id, verified[index] ?? item]),
+  );
   candidates = candidates.map((item) => verifiedById.get(item.id) ?? item);
   try {
     await provider.discard?.(providerItineraries);
@@ -146,9 +159,9 @@ export async function optimizeFlights(
     completedSearchTasks: completed,
     failedSearchTasks: failed,
     dateDiscoveryOperations: plan.discoveryOperations,
-    verificationOperations: verified.length,
+    verificationOperations: toVerify.length,
     budgetExhausted:
-      plan.discoveryOperations + plan.tasks.length + verified.length >=
+      plan.discoveryOperations + plan.tasks.length + toVerify.length >=
         request.search_budget.max_operations ||
       plan.tasks.length < plan.theoreticalCount,
     searchedRoutes: [

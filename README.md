@@ -132,6 +132,8 @@ Use deterministic demo fares while testing the workflow:
 npm run web:fixture
 ```
 
+Fixture mode is enforced by the server and disables provider switching in the browser.
+
 ## Request shape
 
 Two date modes are supported.
@@ -220,3 +222,6 @@ per-leg combinations such as Business outbound and First return.
 Displayed fares can disappear before booking. Baggage and seat fees remain explicitly
 unknown unless a provider resolves them. A `strong_anomaly` is not proof of an airline
 pricing error.
+
+Set `FLIGHTFINDER_RPC_TIMEOUT_MS` to change the 60-second timeout applied to each Python
+provider bridge call.

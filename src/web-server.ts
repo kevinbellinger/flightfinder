@@ -44,10 +44,21 @@ type SearchJob = {
 
 export type WebServerOptions = {
   providerName?: ProviderName;
+  allowProviderOverride?: boolean;
   databasePath?: string;
   resultsDirectory?: string;
   webRoot?: string;
+  maxJobs?: number;
 };
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 function json(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, {
@@ -63,16 +74,20 @@ async function requestBody(request: IncomingMessage): Promise<unknown> {
   for await (const chunk of request) {
     const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += value.length;
-    if (size > 1_000_000) throw new Error("Request body is too large");
+    if (size > 1_000_000) throw new HttpError(413, "Request body is too large");
     chunks.push(value);
   }
   if (chunks.length === 0) return {};
-  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch {
+    throw new HttpError(400, "Request body must be valid JSON");
+  }
 }
 
 function objectBody(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Expected a JSON object");
+    throw new HttpError(400, "Expected a JSON object");
   }
   return value as Record<string, unknown>;
 }
@@ -92,6 +107,15 @@ function publicJob(job: SearchJob) {
   };
 }
 
+function requestFromIntent(intent: QueryIntent): SearchRequest {
+  try {
+    return queryIntentToRequest(intent);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new HttpError(422, `The interpreted request is invalid: ${message}`);
+  }
+}
+
 async function history(resultsDirectory: string): Promise<CompactOutput[]> {
   if (!existsSync(resultsDirectory)) return [];
   const files = (await readdir(resultsDirectory))
@@ -102,7 +126,11 @@ async function history(resultsDirectory: string): Promise<CompactOutput[]> {
   for (const file of files) {
     try {
       const full = JSON.parse(await readFile(resolve(resultsDirectory, file), "utf8"));
-      outputs.push(compactOutput(full));
+      const compact = compactOutput(full);
+      outputs.push({
+        ...compact,
+        fullResultsFile: `/api/results/${compact.runId}`,
+      });
     } catch (error) {
       console.error(`Could not read result history file ${file}:`, error);
     }
@@ -130,6 +158,8 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
   const resultsDirectory = resolve(options.resultsDirectory ?? ".flightfinder/results");
   const webRoot = locateWebRoot(options.webRoot);
   const defaultProvider = options.providerName ?? "live";
+  const allowProviderOverride = options.allowProviderOverride ?? true;
+  const maxJobs = options.maxJobs ?? 200;
 
   return createServer(async (request, response) => {
     try {
@@ -142,6 +172,10 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
       }
       if (request.method === "GET" && url.pathname === "/api/history") {
         json(response, 200, await history(resultsDirectory));
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/config") {
+        json(response, 200, { defaultProvider, allowProviderOverride });
         return;
       }
       if (request.method === "GET" && url.pathname.startsWith("/api/results/")) {
@@ -168,7 +202,8 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
           return;
         }
         const requestedProvider =
-          body.providerName === "fixture" || body.providerName === "live"
+          allowProviderOverride &&
+          (body.providerName === "fixture" || body.providerName === "live")
             ? body.providerName
             : defaultProvider;
         const intent = parseFreeTextQuery(text);
@@ -180,7 +215,7 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
           status: clarification ? "clarifying" : "ready",
           intent,
           clarification,
-          request: clarification ? null : queryIntentToRequest(intent),
+          request: clarification ? null : requestFromIntent(intent),
           result: null,
           error: null,
           messages: [
@@ -192,9 +227,19 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
           createdAt: now,
           updatedAt: now,
         };
-        if (jobs.size >= 200) {
-          const oldest = jobs.keys().next().value;
-          if (oldest) jobs.delete(oldest);
+        if (jobs.size >= maxJobs) {
+          const evictable = [...jobs].find(
+            ([, candidate]) =>
+              candidate.status === "completed" || candidate.status === "failed",
+          );
+          if (evictable) {
+            jobs.delete(evictable[0]);
+          } else {
+            json(response, 503, {
+              error: "Too many active search jobs; try again after one completes",
+            });
+            return;
+          }
         }
         jobs.set(job.id, job);
         json(response, 201, publicJob(job));
@@ -214,14 +259,14 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
           return;
         }
         if (request.method === "POST" && action === "answer") {
-          if (job.status !== "clarifying" || !job.clarification) {
-            json(response, 409, { error: "This job is not awaiting clarification" });
-            return;
-          }
           const body = objectBody(await requestBody(request));
           const answer = typeof body.answer === "string" ? body.answer.trim() : "";
           if (!answer) {
             json(response, 400, { error: "answer is required" });
+            return;
+          }
+          if (job.status !== "clarifying" || !job.clarification) {
+            json(response, 409, { error: "This job is not awaiting clarification" });
             return;
           }
           try {
@@ -236,7 +281,7 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
           if (job.clarification) {
             job.messages.push({ role: "assistant", text: job.clarification.question });
           } else {
-            job.request = queryIntentToRequest(job.intent);
+            job.request = requestFromIntent(job.intent);
             job.status = "ready";
             job.messages.push({
               role: "assistant",
@@ -265,7 +310,10 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
           })
             .then(({ compact }) => {
               job.status = "completed";
-              job.result = compact;
+              job.result = {
+                ...compact,
+                fullResultsFile: `/api/results/${compact.runId}`,
+              };
               job.updatedAt = new Date().toISOString();
               job.messages.push({
                 role: "assistant",
@@ -286,7 +334,7 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
       json(response, 404, { error: "Not found" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      json(response, 500, { error: message });
+      json(response, error instanceof HttpError ? error.status : 500, { error: message });
     }
   });
 }
@@ -295,8 +343,10 @@ const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).hr
 if (import.meta.url === invokedPath) {
   const port = Number.parseInt(process.env.PORT ?? "3000", 10);
   const host = process.env.HOST ?? "127.0.0.1";
+  const configuredProvider = process.env.FLIGHTFINDER_PROVIDER;
   const server = createFlightfinderServer({
-    providerName: process.env.FLIGHTFINDER_PROVIDER === "fixture" ? "fixture" : "live",
+    providerName: configuredProvider === "fixture" ? "fixture" : "live",
+    allowProviderOverride: configuredProvider === undefined,
   });
   server.listen(port, host, () => {
     console.log(`Flightfinder web UI: http://${host}:${port}`);

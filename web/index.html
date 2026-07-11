@@ -384,8 +384,19 @@
         }
       }
 
+      async function loadConfig() {
+        try {
+          const config = await api("/api/config");
+          elements.provider.value = config.defaultProvider;
+          elements.provider.disabled = !config.allowProviderOverride;
+        } catch (error) {
+          showError(error.message);
+        }
+      }
+
       elements.interpret.addEventListener("click", begin);
       elements["answer-form"].addEventListener("submit", answer);
+      loadConfig();
       loadHistory();
     </script>
   </body>

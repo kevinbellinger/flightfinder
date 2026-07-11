@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Itinerary } from "../src/domain.js";
-import { paretoFrontier } from "../src/ranking.js";
+import { deduplicate, paretoFrontier } from "../src/ranking.js";
 
 function itinerary(id: string, price: number, duration: number): Itinerary {
   return {
@@ -50,4 +50,32 @@ test("pareto frontier removes candidates that are slower and more expensive", ()
     frontier.map((item) => item.id).sort(),
     ["balanced", "fast"],
   );
+});
+
+test("deduplication keeps the price and booking context from the same candidate", () => {
+  const expensive = {
+    ...itinerary("same", 1_200, 500),
+    providerReference: "expensive-context",
+    bookingUrl: "https://example.test/expensive",
+  };
+  const cheap = {
+    ...itinerary("same", 900, 500),
+    providerReference: "cheap-context",
+    bookingUrl: "https://example.test/cheap",
+  };
+  const [result] = deduplicate([expensive, cheap]);
+  assert.equal(result?.displayedPrice, 900);
+  assert.equal(result?.providerReference, "cheap-context");
+  assert.equal(result?.bookingUrl, "https://example.test/cheap");
+});
+
+test("deduplication preserves a missing displayed price as null", () => {
+  const first = {
+    ...itinerary("same", 1_000, 500),
+    displayedPrice: null,
+    resolvedPrice: null,
+  };
+  const second = { ...first, providerReference: "second" };
+  const [result] = deduplicate([first, second]);
+  assert.equal(result?.displayedPrice, null);
 });

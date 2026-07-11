@@ -54,6 +54,7 @@ export type SearchPlan = {
   tasks: SearchTask[];
   theoreticalCount: number;
   discoveryOperations: number;
+  verificationBudget: number;
   errors: string[];
 };
 
@@ -79,13 +80,16 @@ export async function buildSearchPlan(
   } else {
     const durations = stayLengths(request);
     const routePairs = balancedRoutes(request.origins, request.destinations);
-    const discoveryBudget = Math.max(
-      1,
-      Math.min(
-        durations.length * request.cabins.length,
-        Math.floor(request.search_budget.max_operations / 3),
-      ),
-    );
+    const discoveryBudget =
+      request.search_budget.max_operations < 2
+        ? 0
+        : Math.max(
+            1,
+            Math.min(
+              durations.length * request.cabins.length,
+              Math.floor(request.search_budget.max_operations / 3),
+            ),
+          );
     for (const cabin of request.cabins) pairsByCabin.set(cabin, []);
     outer: for (const stayNights of durations) {
       for (const cabin of request.cabins) {
@@ -159,10 +163,15 @@ export async function buildSearchPlan(
     }
   }
 
-  const remainingBudget = Math.max(
+  const availableOperations = Math.max(
     0,
-    request.search_budget.max_operations - discoveryOperations - request.search_budget.verify_top,
+    request.search_budget.max_operations - discoveryOperations,
   );
+  const reservedVerificationOperations = Math.min(
+    request.search_budget.verify_top,
+    Math.floor(availableOperations / 2),
+  );
+  const remainingBudget = availableOperations - reservedVerificationOperations;
   const allTasks: SearchTask[] = [];
   const routes = balancedRoutes(request.origins, request.destinations);
   const datePairCount = [...pairsByCabin.values()].reduce(
@@ -238,6 +247,10 @@ export async function buildSearchPlan(
             ) + 1,
           ),
     discoveryOperations,
+    verificationBudget: Math.min(
+      request.search_budget.verify_top,
+      Math.max(0, availableOperations - selectedTasks.length),
+    ),
     errors,
   };
 }

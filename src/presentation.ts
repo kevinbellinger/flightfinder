@@ -35,7 +35,10 @@ export function summarizeItinerary(itinerary: Itinerary | null) {
   };
 }
 
-export function compactOutput(output: SearchOutput) {
+export function compactOutput(
+  output: SearchOutput,
+  fullResultsFile = `.flightfinder/results/${output.runId}.json`,
+) {
   return {
     runId: output.runId,
     provider: output.provider,
@@ -55,7 +58,7 @@ export function compactOutput(output: SearchOutput) {
     },
     candidateCount: output.candidates.length,
     coverage: output.coverage,
-    fullResultsFile: `.flightfinder/results/${output.runId}.json`,
+    fullResultsFile,
     disclaimer: output.disclaimer,
   };
 }

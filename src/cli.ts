@@ -24,8 +24,22 @@ function option(args: string[], name: string, fallback: string): string {
   const index = args.indexOf(name);
   if (index === -1) return fallback;
   const value = args[index + 1];
-  if (!value) throw new Error(`${name} requires a value`);
+  if (!value || value.startsWith("--")) throw new Error(`${name} requires a value`);
   return value;
+}
+
+function validateSearchOptions(args: string[]): void {
+  const valueOptions = new Set(["--provider", "--db", "--results-dir"]);
+  const flagOptions = new Set(["--full", "--yes"]);
+  for (let index = 0; index < args.length; index++) {
+    const argument = args[index];
+    if (!argument?.startsWith("--")) continue;
+    if (flagOptions.has(argument)) continue;
+    if (!valueOptions.has(argument)) throw new Error(`Unknown option: ${argument}`);
+    const value = args[index + 1];
+    if (!value || value.startsWith("--")) throw new Error(`${argument} requires a value`);
+    index++;
+  }
 }
 
 const example = {
@@ -68,6 +82,7 @@ const example = {
 };
 
 async function runSearch(request: SearchRequest, args: string[]): Promise<void> {
+  validateSearchOptions(args);
   const providerName = option(args, "--provider", "live") as ProviderName;
   if (providerName !== "fixture" && providerName !== "live") {
     throw new Error("--provider must be fixture or live");

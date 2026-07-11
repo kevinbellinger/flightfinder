@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { FlightProvider, SearchOutput } from "./domain.js";
 import { optimizeFlights } from "./optimizer.js";
@@ -31,10 +31,21 @@ export async function executeSearch(
     const full = await optimizeFlights(request, provider, store);
     await mkdir(resultsDirectory, { recursive: true });
     const resultPath = resolve(resultsDirectory, `${full.runId}.json`);
-    await writeFile(resultPath, `${JSON.stringify(full, null, 2)}\n`);
-    return { full, compact: compactOutput(full), resultPath };
+    const temporaryPath = `${resultPath}.tmp`;
+    try {
+      await writeFile(temporaryPath, `${JSON.stringify(full, null, 2)}\n`, {
+        flag: "wx",
+      });
+      await rename(temporaryPath, resultPath);
+    } finally {
+      await rm(temporaryPath, { force: true });
+    }
+    return { full, compact: compactOutput(full, resultPath), resultPath };
   } finally {
-    await provider.close?.();
-    store.close();
+    try {
+      await provider.close?.();
+    } finally {
+      store.close();
+    }
   }
 }

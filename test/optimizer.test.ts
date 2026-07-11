@@ -94,3 +94,112 @@ test("applies max_total_duration_minutes to the full round trip", async () => {
     store.close();
   }
 });
+
+test("uses a tiny operation budget for discovery instead of reserving impossible verification", async () => {
+  const request = parseSearchRequest({
+    origins: ["OSL"],
+    destinations: ["LHR"],
+    trip: {
+      type: "round_trip",
+      dates: {
+        mode: "exact",
+        pairs: [{ departure: future(30), return: future(35) }],
+      },
+    },
+    cabins: ["ECONOMY"],
+    search_budget: {
+      max_operations: 1,
+      max_parallel_searches: 1,
+      max_date_candidates: 1,
+      results_per_search: 1,
+      verify_top: 5,
+    },
+  });
+  const store = new ObservationStore(":memory:");
+  try {
+    const output = await optimizeFlights(request, new FixtureFlightProvider(), store);
+    assert.equal(output.coverage.plannedSearchTasks, 1);
+    assert.equal(output.coverage.verificationOperations, 0);
+    assert.equal(output.candidates.length, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test("uses a one-operation flexible budget for a fallback search", async () => {
+  class NoDiscoveryProvider extends FixtureFlightProvider {
+    override async discoverDates(): Promise<never> {
+      throw new Error("date discovery should not run");
+    }
+  }
+  const request = parseSearchRequest({
+    origins: ["OSL"],
+    destinations: ["LHR"],
+    trip: {
+      type: "round_trip",
+      dates: {
+        mode: "flexible",
+        departure_window: { start: future(30), end: future(35) },
+        stay_nights: { min: 5, max: 5, step: 1 },
+      },
+    },
+    cabins: ["ECONOMY"],
+    search_budget: {
+      max_operations: 1,
+      max_parallel_searches: 1,
+      max_date_candidates: 1,
+      results_per_search: 1,
+      verify_top: 1,
+    },
+  });
+  const store = new ObservationStore(":memory:");
+  try {
+    const output = await optimizeFlights(request, new NoDiscoveryProvider(), store);
+    assert.equal(output.coverage.dateDiscoveryOperations, 0);
+    assert.equal(output.coverage.plannedSearchTasks, 1);
+    assert.equal(output.candidates.length, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test("returns candidates when a provider rejects booking verification", async () => {
+  class RejectingVerificationProvider extends FixtureFlightProvider {
+    override async verify(): Promise<never> {
+      throw new Error("temporary verification outage");
+    }
+  }
+  const request = parseSearchRequest({
+    origins: ["OSL"],
+    destinations: ["LHR"],
+    trip: {
+      type: "round_trip",
+      dates: {
+        mode: "exact",
+        pairs: [{ departure: future(30), return: future(35) }],
+      },
+    },
+    cabins: ["ECONOMY"],
+    search_budget: {
+      max_operations: 2,
+      max_parallel_searches: 1,
+      max_date_candidates: 1,
+      results_per_search: 1,
+      verify_top: 1,
+    },
+  });
+  const store = new ObservationStore(":memory:");
+  try {
+    const output = await optimizeFlights(
+      request,
+      new RejectingVerificationProvider(),
+      store,
+    );
+    assert.equal(output.candidates.length, 1);
+    assert.match(output.candidates[0]?.verificationError ?? "", /temporary verification outage/);
+    assert.equal(output.coverage.verificationOperations, 1);
+    assert.ok(output.coverage.errors.some((error) => error.includes("/verification")));
+  } finally {
+    store.close();
+  }
+});
