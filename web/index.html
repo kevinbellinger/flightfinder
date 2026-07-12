@@ -257,6 +257,36 @@
           ["Cabin", request.cabins.join(", ").replaceAll("_", " ")],
           ["Departure", `${date(dates.departure_window.start)} – ${date(dates.departure_window.end)}`],
           ["Trip length", `${dates.stay_nights.min}–${dates.stay_nights.max} nights`],
+          [
+            "Travelers",
+            `${request.passengers.adults} adult${request.passengers.adults === 1 ? "" : "s"}` +
+              (request.passengers.children
+                ? `, ${request.passengers.children} child${request.passengers.children === 1 ? "" : "ren"}`
+                : ""),
+          ],
+          [
+            "Stops",
+            request.constraints.max_stops_per_direction === 0
+              ? "Nonstop only"
+              : `Up to ${request.constraints.max_stops_per_direction} per direction`,
+          ],
+          [
+            "Carriers",
+            [
+              request.airlines.include.length
+                ? `Only ${request.airlines.include.join(", ")}`
+                : "",
+              request.airlines.exclude.length
+                ? `Exclude ${request.airlines.exclude.join(", ")}`
+                : "",
+              request.alliances.include.length
+                ? `Only ${request.alliances.include.join(", ").replaceAll("_", " ")}`
+                : "",
+              request.alliances.exclude.length
+                ? `Exclude ${request.alliances.exclude.join(", ").replaceAll("_", " ")}`
+                : "",
+            ].filter(Boolean).join(" · ") || "Any airline",
+          ],
           ["Provider", job.providerName === "live" ? "Live fares" : "Demo data"],
         ];
         for (const [label, value] of items) {

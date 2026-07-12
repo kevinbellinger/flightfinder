@@ -10,6 +10,7 @@ import {
   MAJOR_SOUTHEAST_ASIAN_AIRPORTS,
   nextClarification,
   parseFreeTextQuery,
+  queryIntentToRequest,
 } from "../src/query.js";
 
 const example =
@@ -97,4 +98,99 @@ test("narrows qualified month windows and resolves major Asia-wide airports", ()
     parseFreeTextQuery("economy from Oslo to Singapore in late February 2027").departureWindow,
     { start: "2027-02-21", end: "2027-02-28" },
   );
+});
+
+test("understands common route, cabin, date, duration, passenger, and stop phrases", () => {
+  const intent = parseFreeTextQuery(
+    "lie-flat return London to Tokyo around 15 March 2027 for two weeks, 2 adults, max one stop",
+  );
+  assert.deepEqual(intent.origins, ["LHR", "LGW"]);
+  assert.deepEqual(intent.destinations, ["HND", "NRT"]);
+  assert.equal(intent.cabin, "BUSINESS");
+  assert.deepEqual(intent.departureWindow, {
+    start: "2027-03-12",
+    end: "2027-03-18",
+  });
+  assert.deepEqual(intent.stayNights, { min: 14, max: 14, step: 1 });
+  assert.deepEqual(intent.passengers, { adults: 2, children: 0 });
+  assert.equal(intent.maxStops, 1);
+
+  const request = queryIntentToRequest(intent);
+  assert.equal(request.passengers.adults, 2);
+  assert.equal(request.constraints.max_stops_per_direction, 1);
+});
+
+test("supports global regions, natural date ranges, children, and nonstop requests", () => {
+  const intent = parseFreeTextQuery(
+    "coach flying from New York to Cape Town between 10 and 20 March 2027 for 1-2 weeks, 2 adults and 1 child, nonstop",
+  );
+  assert.deepEqual(intent.origins, ["JFK", "EWR"]);
+  assert.deepEqual(intent.destinations, ["CPT"]);
+  assert.equal(intent.cabin, "ECONOMY");
+  assert.deepEqual(intent.departureWindow, {
+    start: "2027-03-10",
+    end: "2027-03-20",
+  });
+  assert.deepEqual(intent.stayNights, { min: 7, max: 14, step: 1 });
+  assert.deepEqual(intent.passengers, { adults: 2, children: 1 });
+  assert.equal(intent.maxStops, 0);
+
+  assert.deepEqual(
+    applyClarification({}, "destinations", "the Middle East").destinations,
+    ["DXB", "AUH", "DOH", "IST", "RUH", "JED", "TLV"],
+  );
+});
+
+test("does not confuse first-week date language with First cabin", () => {
+  const intent = parseFreeTextQuery(
+    "return from Oslo to Singapore in the first week of March 2027 for a fortnight",
+  );
+  assert.equal(intent.cabin, undefined);
+  assert.deepEqual(intent.departureWindow, {
+    start: "2027-03-01",
+    end: "2027-03-07",
+  });
+  assert.deepEqual(intent.stayNights, { min: 14, max: 14, step: 1 });
+});
+
+test("prioritizes known regions and cities over code-like words", () => {
+  assert.deepEqual(applyClarification({}, "destinations", "USA").destinations, [
+    "JFK", "EWR", "LAX", "SFO", "ORD", "MIA", "YYZ", "YVR",
+  ]);
+  assert.deepEqual(applyClarification({}, "origins", "NYC").origins, ["JFK", "EWR"]);
+  assert.deepEqual(applyClarification({}, "destinations", "Rio").destinations, ["GIG"]);
+});
+
+test("does not confuse business travel purpose with Business cabin", () => {
+  assert.equal(
+    parseFreeTextQuery(
+      "economical flights from London to Tokyo in March 2027 for a business trip",
+    ).cabin,
+    undefined,
+  );
+  assert.equal(
+    parseFreeTextQuery("business return from London to Tokyo in March 2027").cabin,
+    "BUSINESS",
+  );
+  assert.equal(
+    parseFreeTextQuery("economy from London to Tokyo with up to 5 stops").maxStops,
+    3,
+  );
+});
+
+test("extracts airline and alliance inclusion and exclusion phrases", () => {
+  const intent = parseFreeTextQuery(
+    "business from London to Tokyo in March 2027 for two weeks on Oneworld, with British Airways, avoid Emirates and without Star Alliance",
+  );
+  assert.deepEqual(intent.airlines, { include: ["BA"], exclude: ["EK"] });
+  assert.deepEqual(intent.alliances, {
+    include: ["ONEWORLD"],
+    exclude: ["STAR_ALLIANCE"],
+  });
+  const request = queryIntentToRequest(intent);
+  assert.deepEqual(request.airlines, { include: ["BA"], exclude: ["EK"] });
+  assert.deepEqual(request.alliances, {
+    include: ["ONEWORLD"],
+    exclude: ["STAR_ALLIANCE"],
+  });
 });

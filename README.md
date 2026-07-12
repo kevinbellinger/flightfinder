@@ -99,9 +99,15 @@ Supported local interpretation includes:
 - explicit three-character airport codes or common city names;
 - comma-separated cities such as `Bangkok, Singapore and Kuala Lumpur`;
 - `major European airports`, `major Australian airports`, `major SE Asian destinations`,
-  and `Asian capitals`;
+  `Asian capitals`, `Middle East`, `North America`, `South America`, `Africa`,
+  `Central America`, `Caribbean`, `Nordics`, and similar regional phrases;
 - month/year or explicit ISO date ranges;
 - `early`, `mid`, and `late` month qualifiers (for example `mid-March 2027`);
+- natural ranges and dates such as `10-20 March 2027`, `around 15 March 2027`,
+  `first week of March`, and `second half of April`;
+- week-based stays, passenger counts, nonstop requests, and maximum-stop phrases;
+- common airline/alliance filters such as `on Oneworld`, `with Qatar Airways`,
+  `avoid Emirates`, and `without Star Alliance`;
 - Economy, Premium Economy, Business, and First;
 - fixed or ranged trip lengths in nights.
 
