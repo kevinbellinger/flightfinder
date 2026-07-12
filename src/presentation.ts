@@ -1,5 +1,6 @@
 import type { Itinerary, SearchOutput } from "./domain.js";
 import { cabinCorrectBookingUrl } from "./booking-url.js";
+import { itineraryAlliance } from "./alliances.js";
 
 function directionSummary(
   direction: Itinerary["directions"][number],
@@ -56,6 +57,20 @@ export function summarizeItinerary(itinerary: Itinerary | null) {
     selectedOffer?.bookingUrl ?? itinerary.bookingUrl,
     itinerary.cabin,
   );
+  const airlineDetails = [
+    ...new Map(
+      itinerary.directions.flatMap((direction) =>
+        direction.segments.map((segment) => [
+          segment.airline,
+          {
+            code: segment.airline,
+            name: segment.airlineName ?? segment.airline,
+          },
+        ] as const),
+      ),
+    ).values(),
+  ];
+  const airlineCodes = airlineDetails.map((airline) => airline.code);
   return {
     id: itinerary.id,
     provider: itinerary.provider,
@@ -88,14 +103,11 @@ export function summarizeItinerary(itinerary: Itinerary | null) {
     stops: itinerary.totalStops,
     mixedCabin: itinerary.mixedCabin,
     airlines: [
-      ...new Set(
-        itinerary.directions.flatMap((direction) =>
-          direction.segments.map(
-            (segment) => segment.airlineName ?? segment.airline,
-          ),
-        ),
-      ),
+      ...new Set(airlineDetails.map((airline) => airline.name)),
     ],
+    airlineCodes,
+    airlineDetails,
+    alliance: itineraryAlliance(airlineCodes),
     directions: itinerary.directions.map(directionSummary),
     bookingUrl,
     valueSignal: itinerary.valueSignal,

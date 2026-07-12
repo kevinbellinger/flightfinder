@@ -77,6 +77,11 @@ test("web API clarifies, confirms, runs, and lists a search", async () => {
       allResults.candidates[0].directions[0].segments[0].airlineName,
       "Fixture Air",
     );
+    assert.deepEqual(allResults.candidates[0].airlineCodes, ["FF"]);
+    assert.deepEqual(allResults.candidates[0].airlineDetails, [
+      { code: "FF", name: "Fixture Air" },
+    ]);
+    assert.equal(allResults.candidates[0].alliance, null);
     assert.equal(JSON.stringify(allResults).includes("providerReference"), false);
     assert.deepEqual(
       allResults.candidates.map((candidate: { fare: { amount: number } }) => candidate.fare.amount),

@@ -111,6 +111,10 @@
       .booking-link:hover { color: white; text-decoration: none; }
       .toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: end; padding: 16px; }
       .toolbar label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+      .filter-group { display: flex; gap: 6px; align-items: end; }
+      .filter-group button { min-height: 44px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+      .chip { min-height: 32px; border: 0; border-radius: 99px; padding: 0 10px; color: var(--brand); background: #e4f1ef; font-size: 12px; font-weight: 700; }
       .toolbar .count { margin-left: auto; color: var(--muted); padding-bottom: 12px; }
       .results-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 2px; }
       .results-heading h2 { margin: 0; font-size: 22px; }
@@ -379,6 +383,11 @@
         if (result.mixedCabin) {
           badges.append(text("span", "Mixed cabin", "badge warning"));
         }
+        if (result.alliance) {
+          badges.append(
+            text("span", result.alliance.replaceAll("_", " "), "badge"),
+          );
+        }
         card.append(badges);
         const facts = text("div", "", "facts");
         [
@@ -531,6 +540,27 @@
         const stops = allResultsState.stops;
         const candidates = allResultsState.output.candidates.filter(candidate => {
           if (cabin !== "ALL" && candidate.cabin !== cabin) return false;
+          if (allResultsState.alliance === "NONE" && candidate.alliance !== null) {
+            return false;
+          }
+          if (
+            allResultsState.alliance !== "ALL" &&
+            allResultsState.alliance !== "NONE" &&
+            candidate.alliance !== allResultsState.alliance
+          ) return false;
+          if (
+            allResultsState.airline !== "ALL" &&
+            !candidate.airlineCodes.includes(allResultsState.airline)
+          ) {
+            return false;
+          }
+          if (
+            candidate.airlineCodes.some(code =>
+              allResultsState.excludedAirlines.has(code)
+            )
+          ) {
+            return false;
+          }
           const maxDirectionStops = Math.max(
             0,
             ...(candidate.directions || []).map(direction => direction.stops),
@@ -641,12 +671,109 @@
           renderAllResults();
         });
         stopsLabel.append(stops);
+
+        const airlineOptions = [
+          ...new Map(
+            output.candidates.flatMap(candidate =>
+              (candidate.airlineDetails || []).map(airline => [
+                airline.code,
+                airline,
+              ])
+            ),
+          ).values(),
+        ].sort((left, right) => left.name.localeCompare(right.name));
+
+        const allianceLabel = text("label", "Alliance");
+        const alliance = document.createElement("select");
+        [
+          ["ALL", "Any alliance"],
+          ["ONEWORLD", "Oneworld only"],
+          ["SKYTEAM", "SkyTeam only"],
+          ["STAR_ALLIANCE", "Star Alliance only"],
+          ["NONE", "Non-alliance / mixed"],
+        ].forEach(([value, label]) => {
+          const option = text("option", label);
+          option.value = value;
+          alliance.append(option);
+        });
+        alliance.value = allResultsState.alliance;
+        alliance.addEventListener("change", () => {
+          allResultsState.alliance = alliance.value;
+          allResultsState.shown = 50;
+          renderAllResults();
+        });
+        allianceLabel.append(alliance);
+
+        const airlineLabel = text("label", "Only airline");
+        const airline = document.createElement("select");
+        const anyAirline = text("option", "Any airline");
+        anyAirline.value = "ALL";
+        airline.append(anyAirline);
+        for (const item of airlineOptions) {
+          const option = text("option", `${item.name} (${item.code})`);
+          option.value = item.code;
+          airline.append(option);
+        }
+        airline.value = allResultsState.airline;
+        airline.addEventListener("change", () => {
+          allResultsState.airline = airline.value;
+          allResultsState.shown = 50;
+          renderAllResults();
+        });
+        airlineLabel.append(airline);
+
+        const excludeGroup = text("div", "", "filter-group");
+        const excludeLabel = text("label", "Exclude airline");
+        const exclude = document.createElement("select");
+        const chooseAirline = text("option", "Choose airline…");
+        chooseAirline.value = "";
+        exclude.append(chooseAirline);
+        for (const item of airlineOptions) {
+          if (allResultsState.excludedAirlines.has(item.code)) continue;
+          const option = text("option", `${item.name} (${item.code})`);
+          option.value = item.code;
+          exclude.append(option);
+        }
+        excludeLabel.append(exclude);
+        const excludeButton = text("button", "Exclude", "secondary");
+        excludeButton.disabled = true;
+        exclude.addEventListener("change", () => {
+          excludeButton.disabled = !exclude.value;
+        });
+        excludeButton.addEventListener("click", () => {
+          if (!exclude.value) return;
+          allResultsState.excludedAirlines.add(exclude.value);
+          allResultsState.shown = 50;
+          renderAllResults();
+        });
+        excludeGroup.append(excludeLabel, excludeButton);
         toolbar.append(
           sortLabel,
           cabinLabel,
           stopsLabel,
+          allianceLabel,
+          airlineLabel,
+          excludeGroup,
           text("div", `${candidates.length} matching fares`, "count"),
         );
+        if (allResultsState.excludedAirlines.size) {
+          const chips = text("div", "", "chips");
+          for (const code of allResultsState.excludedAirlines) {
+            const item = airlineOptions.find(option => option.code === code);
+            const chip = text(
+              "button",
+              `Show ${item?.name || code} again ×`,
+              "chip",
+            );
+            chip.addEventListener("click", () => {
+              allResultsState.excludedAirlines.delete(code);
+              allResultsState.shown = 50;
+              renderAllResults();
+            });
+            chips.append(chip);
+          }
+          toolbar.append(chips);
+        }
         elements.results.append(toolbar);
 
         if (!candidates.length) {
@@ -729,6 +856,9 @@
             sort: "fare",
             cabin: "ALL",
             stops: "ALL",
+            alliance: "ALL",
+            airline: "ALL",
+            excludedAirlines: new Set(),
             shown: 50,
           };
           if (pushHistory) {

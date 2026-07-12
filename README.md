@@ -136,6 +136,7 @@ The interface supports:
 - fare-first result cards and booking links;
 - airline, flight-number, schedule, connection, aircraft, and per-direction routing details;
 - a filterable, sortable all-results view with persisted permalinks;
+- post-search alliance, airline-only, and multi-airline exclusion filters;
 - recent persisted result history;
 - an optional raw JSON download for debugging.
 
