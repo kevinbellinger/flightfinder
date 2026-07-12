@@ -203,3 +203,41 @@ test("returns candidates when a provider rejects booking verification", async ()
     store.close();
   }
 });
+
+test("balances verification across requested cabins", async () => {
+  class TrackingProvider extends FixtureFlightProvider {
+    readonly verifiedCabins: string[] = [];
+
+    override async verify(itinerary: Parameters<FixtureFlightProvider["verify"]>[0]) {
+      this.verifiedCabins.push(itinerary.cabin);
+      return super.verify(itinerary);
+    }
+  }
+  const request = parseSearchRequest({
+    origins: ["OSL"],
+    destinations: ["LHR"],
+    trip: {
+      type: "round_trip",
+      dates: {
+        mode: "exact",
+        pairs: [{ departure: future(30), return: future(35) }],
+      },
+    },
+    cabins: ["ECONOMY", "BUSINESS"],
+    search_budget: {
+      max_operations: 4,
+      max_parallel_searches: 1,
+      max_date_candidates: 1,
+      results_per_search: 2,
+      verify_top: 2,
+    },
+  });
+  const provider = new TrackingProvider();
+  const store = new ObservationStore(":memory:");
+  try {
+    await optimizeFlights(request, provider, store);
+    assert.deepEqual(provider.verifiedCabins, ["ECONOMY", "BUSINESS"]);
+  } finally {
+    store.close();
+  }
+});

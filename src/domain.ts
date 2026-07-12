@@ -66,13 +66,21 @@ export type DiscoveredDate = DatePair & {
 
 export type FlightSegment = {
   airline: string;
+  airlineName: string | null;
   operatingAirline: string | null;
+  operatingAirlineName: string | null;
   flightNumber: string;
+  operatingFlightNumber: string | null;
   origin: string;
+  originName: string | null;
   destination: string;
+  destinationName: string | null;
   departureTime: string;
   arrivalTime: string;
   durationMinutes: number;
+  aircraft: string | null;
+  legroom: string | null;
+  overnight: boolean;
 };
 
 export type Direction = {

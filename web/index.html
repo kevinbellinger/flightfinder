@@ -82,16 +82,42 @@
       @keyframes spin { to { transform: rotate(360deg); } }
       .results { margin-top: 18px; display: grid; gap: 12px; }
       .result-card { padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: white; }
+      .result-card.featured { border-color: #9bbfba; box-shadow: 0 10px 30px rgba(0, 95, 97, .08); }
       .result-head { display: flex; justify-content: space-between; gap: 14px; align-items: start; }
       .route { font-size: 21px; font-weight: 780; letter-spacing: -.02em; }
       .cabin { color: var(--muted); font-size: 13px; margin-top: 3px; }
       .fare { text-align: right; font-size: 22px; font-weight: 800; color: var(--brand); white-space: nowrap; }
       .fare small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+      .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .badge { padding: 4px 8px; border-radius: 99px; background: #edf3f2; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .03em; }
+      .badge.verified { color: var(--success); background: #e6f5ed; }
+      .badge.warning { color: #8a5512; background: #fff2dc; }
       .facts { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 14px 0; color: var(--muted); font-size: 13px; }
+      .directions { display: grid; gap: 10px; margin: 14px 0; }
+      .direction { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+      .direction-head { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f7faf9; font-size: 13px; }
+      .direction-title { font-weight: 780; color: var(--ink); }
+      .direction-meta { color: var(--muted); text-align: right; }
+      .segments { padding: 5px 12px; }
+      .segment { display: grid; grid-template-columns: minmax(120px, .7fr) minmax(0, 1.3fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid #edf1f1; }
+      .segment:last-child { border-bottom: 0; }
+      .flight { font-weight: 760; }
+      .segment-meta, .via { color: var(--muted); font-size: 12px; margin-top: 3px; }
+      .schedule { font-weight: 680; }
+      .notice { padding: 9px 11px; border-radius: 10px; background: #fff7e9; color: #754b17; font-size: 13px; margin: 10px 0; }
       .cost-note { padding: 10px 12px; border-radius: 10px; background: #f5f8f7; color: var(--muted); font-size: 13px; }
       .card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 13px; }
+      .booking-link { display: inline-flex; align-items: center; justify-content: center; color: white; text-decoration: none; }
+      .booking-link:hover { color: white; text-decoration: none; }
+      .toolbar { display: flex; flex-wrap: wrap; gap: 9px; align-items: end; padding: 16px; }
+      .toolbar label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+      .toolbar .count { margin-left: auto; color: var(--muted); padding-bottom: 12px; }
+      .results-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 2px; }
+      .results-heading h2 { margin: 0; font-size: 22px; }
+      .coverage { line-height: 1.5; }
       a { color: var(--brand); font-weight: 700; text-decoration: none; }
       a:hover { text-decoration: underline; }
+      :focus-visible { outline: 3px solid rgba(0, 95, 97, .28); outline-offset: 2px; }
       aside { padding: 20px; align-self: start; }
       .history { display: grid; gap: 10px; margin-top: 14px; }
       .history-item { width: 100%; text-align: left; padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: white; }
@@ -105,12 +131,19 @@
         main { grid-template-columns: 1fr; }
         header p { margin-left: 0; }
         .preview-grid { grid-template-columns: 1fr; }
+        .result-head, .direction-head { display: grid; }
+        .fare { text-align: left; }
+        .direction-meta { text-align: left; }
+        .segment { grid-template-columns: 1fr; }
+        .card-actions { align-items: stretch; flex-direction: column; gap: 10px; }
+        .booking-link { width: 100%; }
+        .toolbar .count { width: 100%; margin-left: 0; }
       }
     </style>
   </head>
   <body>
     <header class="shell">
-      <div class="brand"><div class="logo">✈</div><h1>Flightfinder</h1></div>
+      <div class="brand"><div class="logo" aria-hidden="true">✈</div><h1>Flightfinder</h1></div>
       <p>Search broad markets, compare real fares, and keep the cost model secondary.</p>
     </header>
     <main class="shell">
@@ -131,10 +164,10 @@
             <button class="secondary" type="submit">Reply</button>
           </form>
           <div id="preview" class="preview hidden"></div>
-          <div id="status" class="status hidden"><div class="spinner"></div><span>Searching…</span></div>
-          <div id="error" class="error hidden"></div>
+          <div id="status" class="status hidden" aria-live="polite"><div class="spinner"></div><span>Searching…</span></div>
+          <div id="error" class="error hidden" role="alert"></div>
         </div>
-        <div id="results" class="results"></div>
+        <div id="results" class="results" aria-live="polite"></div>
       </section>
       <aside class="panel">
         <span class="section-title">Recent searches</span>
@@ -148,13 +181,24 @@
       );
       let currentJob = null;
       let pollTimer = null;
+      let currentSummary = null;
+      let allResultsState = null;
 
       const api = async (path, options = {}) => {
         const response = await fetch(path, {
           headers: { "content-type": "application/json", ...(options.headers || {}) },
           ...options,
         });
-        const body = await response.json();
+        const contents = await response.text();
+        let body;
+        try {
+          body = JSON.parse(contents);
+        } catch {
+          const expected = `${location.protocol}//127.0.0.1:${location.port || "3030"}`;
+          throw new Error(
+            `The request reached a non-Flightfinder service (${response.status} ${response.statusText}). Open Flightfinder at ${expected}.`,
+          );
+        }
         if (!response.ok) throw new Error(body.error || "Request failed");
         return body;
       };
@@ -166,6 +210,11 @@
         day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
       }).format(new Date(value + "T00:00:00Z"));
       const duration = minutes => `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+      const cabinName = value => value.replaceAll("_", " ").toLowerCase()
+        .replace(/\b\w/g, letter => letter.toUpperCase());
+      const schedule = value => value
+        ? `${date(value.slice(0, 10))} · ${value.slice(11, 16)}`
+        : "Time unavailable";
       const clear = node => { while (node.firstChild) node.firstChild.remove(); };
       const text = (tag, value, className) => {
         const node = document.createElement(tag);
@@ -176,6 +225,10 @@
       const showError = message => {
         elements.error.textContent = message;
         elements.error.classList.toggle("hidden", !message);
+      };
+      const stopPolling = () => {
+        clearTimeout(pollTimer);
+        pollTimer = null;
       };
 
       function renderConversation(job) {
@@ -217,25 +270,116 @@
         elements.preview.append(button);
       }
 
-      function resultCard(result, label = "Best fare") {
+      function directionView(direction) {
+        const wrapper = text("section", "", "direction");
+        const head = text("div", "", "direction-head");
+        const via = direction.via?.length ? ` · via ${direction.via.join(", ")}` : "";
+        head.append(
+          text(
+            "div",
+            `${direction.type === "outbound" ? "Outbound" : "Return"} · ${direction.origin} → ${direction.destination}`,
+            "direction-title",
+          ),
+          text(
+            "div",
+            `${duration(direction.durationMinutes)} · ${direction.stops === 0 ? "Nonstop" : `${direction.stops} stop${direction.stops === 1 ? "" : "s"}`}${via}`,
+            "direction-meta",
+          ),
+        );
+        wrapper.append(head);
+        const segments = text("div", "", "segments");
+        for (const segment of direction.segments) {
+          const row = text("div", "", "segment");
+          const carrier = document.createElement("div");
+          const flightNumber = segment.flightNumber.toUpperCase().startsWith(segment.airline)
+            ? segment.flightNumber
+            : `${segment.airline} ${segment.flightNumber}`;
+          carrier.append(
+            text("div", `${segment.airlineName || segment.airline} · ${flightNumber}`, "flight"),
+          );
+          const operating =
+            segment.operatingAirline &&
+            segment.operatingAirline !== segment.airline
+              ? `Operated by ${segment.operatingAirlineName || segment.operatingAirline}${segment.operatingFlightNumber ? ` ${segment.operatingFlightNumber}` : ""}`
+              : "";
+          const equipment = [operating, segment.aircraft, segment.legroom]
+            .filter(Boolean)
+            .join(" · ");
+          if (equipment) carrier.append(text("div", equipment, "segment-meta"));
+          const timing = document.createElement("div");
+          timing.append(
+            text(
+              "div",
+              `${segment.origin} ${schedule(segment.departureTime)} → ${segment.destination} ${schedule(segment.arrivalTime)}`,
+              "schedule",
+            ),
+            text("div", duration(segment.durationMinutes), "segment-meta"),
+          );
+          const airportNames = [segment.originName, segment.destinationName]
+            .filter(Boolean)
+            .join(" → ");
+          if (airportNames) timing.append(text("div", airportNames, "segment-meta"));
+          row.append(carrier, timing);
+          segments.append(row);
+        }
+        wrapper.append(segments);
+        return wrapper;
+      }
+
+      function resultCard(result, label = "Best fare", featured = false) {
         const card = text("article", "", "result-card");
+        if (featured) card.classList.add("featured");
         const head = text("div", "", "result-head");
         const title = document.createElement("div");
-        title.append(text("div", result.route, "route"));
-        title.append(text("div", `${result.cabin.replaceAll("_", " ")} · ${label}`, "cabin"));
+        title.append(text("div", result.airlines.join(" · ") || result.route, "route"));
+        title.append(text("div", `${result.route} · ${label}`, "cabin"));
         const fare = text("div", money(result.fare.amount, result.fare.currency), "fare");
         fare.append(text("small", `${result.fare.status} fare`));
         head.append(title, fare);
         card.append(head);
+        const badges = text("div", "", "badges");
+        badges.append(text("span", `${cabinName(result.cabin)} requested`, "badge"));
+        badges.append(
+          text(
+            "span",
+            result.fare.status === "resolved" ? "Fare verified" : "Price not verified",
+            `badge ${result.fare.status === "resolved" ? "verified" : "warning"}`,
+          ),
+        );
+        if (result.mixedCabin) {
+          badges.append(text("span", "Mixed cabin", "badge warning"));
+        }
+        card.append(badges);
         const facts = text("div", "", "facts");
         [
           `${date(result.departure)} → ${date(result.return)}`,
           duration(result.durationMinutes),
           `${result.stops} total stops`,
-          result.airlines.join(", "),
-          result.mixedCabin ? "Mixed cabin" : "Single cabin",
-        ].forEach(value => facts.append(text("span", value)));
+          result.fare.seller ? `Sold by ${result.fare.seller}` : null,
+        ].filter(Boolean).forEach(value => facts.append(text("span", value)));
         card.append(facts);
+        if (result.mixedCabin) {
+          card.append(
+            text(
+              "div",
+              `${cabinName(result.cabin)} was requested, but the provider reports a mixed-cabin itinerary. Cabin by segment is unavailable; verify every leg before booking.`,
+              "notice",
+            ),
+          );
+        } else if (result.fare.verificationFailed) {
+          card.append(
+            text(
+              "div",
+              "This fare could not be repriced. Check availability and cabin before booking.",
+              "notice",
+            ),
+          );
+        }
+        const directions = text("div", "", "directions");
+        for (const direction of result.directions || []) {
+          directions.append(directionView(direction));
+        }
+        card.append(directions);
         card.append(text(
           "div",
           `Cost-model value: ${money(result.costModel.generalizedCost, result.fare.currency)}`,
@@ -245,44 +389,282 @@
         const signal = result.valueSignal?.classification?.replaceAll("_", " ") || "";
         actions.append(text("span", signal, "cabin"));
         if (result.bookingUrl) {
-          try {
-            const booking = new URL(result.bookingUrl);
-            if (booking.protocol === "https:" || booking.protocol === "http:") {
-              const link = text("a", "Open booking ↗");
-              link.href = booking.href;
-              link.target = "_blank";
-              link.rel = "noreferrer";
-              actions.append(link);
-            }
-          } catch (error) {
-            console.warn("Ignoring invalid booking URL", error);
-          }
+          const link = text(
+            "a",
+            result.fare.status === "resolved"
+              ? `Book ${cabinName(result.cabin)} fare ↗`
+              : `Check ${cabinName(result.cabin)} availability ↗`,
+            "primary booking-link",
+          );
+          link.href = result.bookingUrl;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          actions.append(link);
+        } else {
+          actions.append(text("span", "Booking link unavailable", "cabin"));
         }
         card.append(actions);
         return card;
       }
 
       function renderResult(output) {
+        currentSummary = output;
+        allResultsState = null;
         clear(elements.results);
         const primary = output?.results?.cheapestFare;
         if (!primary) {
-          elements.results.append(text("div", "No matching fares were returned.", "panel composer empty"));
+          const empty = text("div", "", "panel composer empty");
+          empty.append(
+            text(
+              "div",
+              output.candidateCount
+                ? "No candidate had a usable fare, but you can inspect the returned itineraries."
+                : "No matching itineraries were returned.",
+            ),
+          );
+          if (output.candidateCount) {
+            const show = text(
+              "button",
+              `Show all ${output.candidateCount} itineraries`,
+              "secondary",
+            );
+            show.addEventListener("click", () => loadAllResults(output.runId));
+            empty.append(show);
+          }
+          elements.results.append(empty);
           return;
         }
-        elements.results.append(resultCard(primary));
+        const heading = text("div", "", "results-heading");
+        heading.append(text("h2", "Recommended flights"));
+        elements.results.append(heading);
+        const shown = new Set();
+        elements.results.append(resultCard(primary, "Cheapest fare", true));
+        shown.add(primary.id);
+        const verified = output.results.cheapestVerifiedFare;
+        if (verified && !shown.has(verified.id)) {
+          elements.results.append(resultCard(verified, "Cheapest verified fare", true));
+          shown.add(verified.id);
+        }
         const generalized = output.results.bestGeneralizedCost;
-        if (generalized && (generalized.route !== primary.route || generalized.fare.amount !== primary.fare.amount)) {
+        if (generalized && !shown.has(generalized.id)) {
           elements.results.append(resultCard(generalized, "Best cost-model value"));
         }
-        const full = text("a", "View complete JSON results");
-        full.href = `/api/results/${output.runId}`;
-        full.target = "_blank";
         const footer = text("div", "", "result-card");
+        const coverage = output.coverage;
+        const coverageText =
+          `${output.candidateCount} candidates · ${coverage.completedSearchTasks}/${coverage.plannedSearchTasks} searches completed` +
+          (coverage.failedSearchTasks ? ` · ${coverage.failedSearchTasks} failed` : "") +
+          (coverage.budgetExhausted ? " · search budget reached" : "");
+        const actions = text("div", "", "card-actions");
+        const full = text("button", `Show all ${output.candidateCount} results`, "primary");
+        full.addEventListener("click", () => loadAllResults(output.runId));
+        actions.append(full);
+        const raw = text("a", "Download raw JSON");
+        raw.href = `/api/results/${output.runId}/raw`;
+        raw.target = "_blank";
+        raw.rel = "noopener noreferrer";
+        actions.append(raw);
         footer.append(
-          text("div", `${output.candidateCount} candidates · ${output.coverage.completedSearchTasks} searches completed`, "cabin"),
-          full,
+          text("div", coverageText, "coverage"),
+          actions,
         );
         elements.results.append(footer);
+      }
+
+      function filteredAllResults() {
+        if (!allResultsState) return [];
+        const cabin = allResultsState.cabin;
+        const stops = allResultsState.stops;
+        const candidates = allResultsState.output.candidates.filter(candidate => {
+          if (cabin !== "ALL" && candidate.cabin !== cabin) return false;
+          const maxDirectionStops = Math.max(
+            0,
+            ...(candidate.directions || []).map(direction => direction.stops),
+          );
+          if (stops === "0" && maxDirectionStops !== 0) return false;
+          if (stops === "1" && maxDirectionStops > 1) return false;
+          if (stops === "2" && maxDirectionStops < 2) return false;
+          return true;
+        });
+        const amount = candidate => candidate.fare.amount ?? Number.POSITIVE_INFINITY;
+        return candidates.sort((left, right) => {
+          if (allResultsState.sort === "duration") {
+            return left.durationMinutes - right.durationMinutes || amount(left) - amount(right);
+          }
+          if (allResultsState.sort === "stops") {
+            return left.stops - right.stops || amount(left) - amount(right);
+          }
+          if (allResultsState.sort === "cost") {
+            return (
+              (left.costModel.generalizedCost ?? Number.POSITIVE_INFINITY) -
+                (right.costModel.generalizedCost ?? Number.POSITIVE_INFINITY) ||
+              amount(left) - amount(right)
+            );
+          }
+          return amount(left) - amount(right) || left.durationMinutes - right.durationMinutes;
+        });
+      }
+
+      function renderAllResults() {
+        if (!allResultsState) return;
+        const output = allResultsState.output;
+        const candidates = filteredAllResults();
+        clear(elements.results);
+        const heading = text("div", "", "results-heading");
+        const title = document.createElement("div");
+        title.append(
+          text("h2", `All ${output.candidateCount} results`),
+          text(
+            "div",
+            `Searched ${new Date(output.generatedAt).toLocaleString()} · fares sorted independently of the cost model`,
+            "cabin",
+          ),
+        );
+        const back = text("button", "Back to recommendations", "secondary");
+        back.addEventListener("click", () => {
+          history.pushState({}, "", location.pathname);
+          if (currentSummary) renderResult(currentSummary);
+          else clear(elements.results);
+        });
+        heading.append(title, back);
+        elements.results.append(heading);
+
+        const toolbar = text("div", "", "panel toolbar");
+        const sortLabel = text("label", "Sort");
+        const sort = document.createElement("select");
+        [
+          ["fare", "Lowest fare"],
+          ["duration", "Shortest duration"],
+          ["stops", "Fewest stops"],
+          ["cost", "Lowest cost-model value"],
+        ].forEach(([value, label]) => {
+          const option = text("option", label);
+          option.value = value;
+          sort.append(option);
+        });
+        sort.value = allResultsState.sort;
+        sort.addEventListener("change", () => {
+          allResultsState.sort = sort.value;
+          allResultsState.shown = 50;
+          renderAllResults();
+        });
+        sortLabel.append(sort);
+
+        const cabinLabel = text("label", "Cabin");
+        const cabin = document.createElement("select");
+        const allCabins = text("option", "All cabins");
+        allCabins.value = "ALL";
+        cabin.append(allCabins);
+        [...new Set(output.candidates.map(candidate => candidate.cabin))].forEach(value => {
+          const option = text("option", cabinName(value));
+          option.value = value;
+          cabin.append(option);
+        });
+        cabin.value = allResultsState.cabin;
+        cabin.addEventListener("change", () => {
+          allResultsState.cabin = cabin.value;
+          allResultsState.shown = 50;
+          renderAllResults();
+        });
+        cabinLabel.append(cabin);
+
+        const stopsLabel = text("label", "Routing");
+        const stops = document.createElement("select");
+        [
+          ["ALL", "Any routing"],
+          ["0", "Nonstop only"],
+          ["1", "At most 1 stop"],
+          ["2", "2+ stops"],
+        ].forEach(([value, label]) => {
+          const option = text("option", label);
+          option.value = value;
+          stops.append(option);
+        });
+        stops.value = allResultsState.stops;
+        stops.addEventListener("change", () => {
+          allResultsState.stops = stops.value;
+          allResultsState.shown = 50;
+          renderAllResults();
+        });
+        stopsLabel.append(stops);
+        toolbar.append(
+          sortLabel,
+          cabinLabel,
+          stopsLabel,
+          text("div", `${candidates.length} matching fares`, "count"),
+        );
+        elements.results.append(toolbar);
+
+        if (!candidates.length) {
+          elements.results.append(
+            text("div", "No fares match these filters.", "panel composer empty"),
+          );
+        }
+        for (const candidate of candidates.slice(0, allResultsState.shown)) {
+          elements.results.append(resultCard(candidate, "Search result"));
+        }
+        if (allResultsState.shown < candidates.length) {
+          const more = text(
+            "button",
+            `Show next ${Math.min(50, candidates.length - allResultsState.shown)} results`,
+            "secondary",
+          );
+          more.addEventListener("click", () => {
+            allResultsState.shown += 50;
+            renderAllResults();
+          });
+          elements.results.append(more);
+        }
+        const coverage = output.coverage;
+        const footer = text("div", "", "result-card coverage");
+        footer.append(
+          text(
+            "div",
+            `${coverage.completedSearchTasks}/${coverage.plannedSearchTasks} planned searches completed · ${coverage.failedSearchTasks} failed · ${coverage.verificationOperations} fares verified`,
+          ),
+        );
+        if (coverage.budgetExhausted) {
+          footer.append(
+            text(
+              "div",
+              "The search budget was reached, so these are the best fares found—not proof of the global cheapest fare.",
+              "notice",
+            ),
+          );
+        }
+        footer.append(text("div", output.disclaimer, "segment-meta"));
+        const raw = text("a", "Download raw JSON");
+        raw.href = output.rawResultsUrl;
+        raw.target = "_blank";
+        raw.rel = "noopener noreferrer";
+        footer.append(raw);
+        elements.results.append(footer);
+      }
+
+      async function loadAllResults(runId, pushHistory = true) {
+        stopPolling();
+        showError("");
+        elements.status.classList.remove("hidden");
+        elements.status.querySelector("span").textContent = "Loading all results…";
+        try {
+          const output = await api(`/api/results/${runId}`);
+          allResultsState = {
+            output,
+            sort: "fare",
+            cabin: "ALL",
+            stops: "ALL",
+            shown: 50,
+          };
+          if (pushHistory) {
+            history.pushState({ runId }, "", `?result=${encodeURIComponent(runId)}`);
+          }
+          renderAllResults();
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          elements.status.classList.add("hidden");
+          elements.status.querySelector("span").textContent = "Searching…";
+        }
       }
 
       function renderJob(job) {
@@ -292,17 +674,16 @@
         elements.status.classList.toggle("hidden", job.status !== "running");
         showError(job.error || "");
         if (job.status === "completed") {
-          clearInterval(pollTimer);
+          stopPolling();
           renderResult(job.result);
           loadHistory();
         } else if (job.status === "failed") {
-          clearInterval(pollTimer);
+          stopPolling();
         }
       }
 
       async function begin() {
-        clearInterval(pollTimer);
-        pollTimer = null;
+        stopPolling();
         showError("");
         elements.interpret.disabled = true;
         clear(elements.results);
@@ -344,10 +725,20 @@
           });
           renderJob(job);
           const jobId = job.id;
-          pollTimer = setInterval(async () => {
-            try { renderJob(await api(`/api/jobs/${jobId}`)); }
-            catch (error) { showError(error.message); }
-          }, 2500);
+          const poll = async () => {
+            try {
+              const latest = await api(`/api/jobs/${jobId}`);
+              renderJob(latest);
+              if (latest.status === "running") {
+                pollTimer = setTimeout(poll, 2500);
+              }
+            } catch (error) {
+              stopPolling();
+              elements.status.classList.add("hidden");
+              showError(`Lost contact with the search: ${error.message}`);
+            }
+          };
+          pollTimer = setTimeout(poll, 2500);
         } catch (error) {
           showError(error.message);
         }
@@ -363,20 +754,32 @@
           }
           for (const item of items.slice(0, 12)) {
             const result = item.results.cheapestFare;
-            if (!result) continue;
             const button = text("button", "", "history-item");
             button.append(text(
               "div",
-              `${result.route}${item.provider === "fixture" ? " · DEMO" : ""}`,
+              `${result?.route || "No priced fare"}${item.provider === "fixture" ? " · DEMO" : ""}`,
               "history-route",
             ));
             const meta = text("div", "", "history-meta");
             meta.append(
-              text("span", result.cabin.replaceAll("_", " ")),
-              text("strong", money(result.fare.amount, result.fare.currency)),
+              text("span", result ? cabinName(result.cabin) : `${item.candidateCount} itineraries`),
+              text(
+                "strong",
+                result ? money(result.fare.amount, result.fare.currency) : "Inspect",
+              ),
             );
             button.append(meta);
-            button.addEventListener("click", () => renderResult(item));
+            button.append(
+              text(
+                "div",
+                `${new Date(item.generatedAt).toLocaleString()} · ${item.candidateCount} candidates`,
+                "segment-meta",
+              ),
+            );
+            button.addEventListener("click", () => {
+              currentSummary = item;
+              loadAllResults(item.runId);
+            });
             elements.history.append(button);
           }
         } catch (error) {
@@ -396,8 +799,16 @@
 
       elements.interpret.addEventListener("click", begin);
       elements["answer-form"].addEventListener("submit", answer);
+      window.addEventListener("popstate", () => {
+        const runId = new URLSearchParams(location.search).get("result");
+        if (runId) loadAllResults(runId, false);
+        else if (currentSummary) renderResult(currentSummary);
+        else clear(elements.results);
+      });
       loadConfig();
       loadHistory();
+      const initialRunId = new URLSearchParams(location.search).get("result");
+      if (initialRunId) loadAllResults(initialRunId, false);
     </script>
   </body>
 </html>

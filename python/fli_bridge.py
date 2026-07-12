@@ -11,6 +11,7 @@ from threading import Lock
 from typing import Any
 
 from fli.core.builders import build_date_search_segments, build_flight_segments
+from fli.models.airline import AIRLINE_NAMES
 from fli.models import (
     Airline,
     Alliance,
@@ -87,20 +88,36 @@ def enum_code(value: Any) -> str:
     return str(value.name).removeprefix("_")
 
 
+def airline_name(value: Any) -> str | None:
+    return AIRLINE_NAMES.get(str(value.name))
+
+
 def direction(result: Any) -> dict[str, Any]:
     return {
         "segments": [
             {
                 "airline": enum_code(leg.airline),
+                "airlineName": airline_name(leg.airline),
                 "operatingAirline": (
                     enum_code(leg.operating_airline) if leg.operating_airline else None
                 ),
+                "operatingAirlineName": (
+                    airline_name(leg.operating_airline)
+                    if leg.operating_airline
+                    else None
+                ),
                 "flightNumber": leg.flight_number,
+                "operatingFlightNumber": leg.operating_flight_number,
                 "origin": enum_code(leg.departure_airport),
+                "originName": leg.departure_airport_name,
                 "destination": enum_code(leg.arrival_airport),
+                "destinationName": leg.arrival_airport_name,
                 "departureTime": leg.departure_datetime.isoformat(),
                 "arrivalTime": leg.arrival_datetime.isoformat(),
                 "durationMinutes": leg.duration,
+                "aircraft": leg.aircraft,
+                "legroom": leg.legroom,
+                "overnight": bool(leg.overnight),
             }
             for leg in result.legs
         ],

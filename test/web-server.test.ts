@@ -60,10 +60,34 @@ test("web API clarifies, confirms, runs, and lists a search", async () => {
     }
     assert.equal(job.status, "completed");
     assert.ok(job.result.results.cheapestFare);
+    assert.equal(
+      job.result.results.cheapestFare.directions[0].segments[0].airlineName,
+      "Fixture Air",
+    );
 
     const history = await call("/api/history");
     assert.equal(history.length, 1);
     assert.equal(history[0].runId, job.result.runId);
+
+    const allResults = await call(`/api/results/${job.result.runId}`);
+    assert.equal(allResults.candidateCount, job.result.candidateCount);
+    assert.ok(allResults.candidates.length > 0);
+    assert.equal(allResults.candidates[0].directions.length, 2);
+    assert.equal(
+      allResults.candidates[0].directions[0].segments[0].airlineName,
+      "Fixture Air",
+    );
+    assert.equal(JSON.stringify(allResults).includes("providerReference"), false);
+    assert.deepEqual(
+      allResults.candidates.map((candidate: { fare: { amount: number } }) => candidate.fare.amount),
+      [...allResults.candidates]
+        .map((candidate: { fare: { amount: number } }) => candidate.fare.amount)
+        .sort((left: number, right: number) => left - right),
+    );
+
+    const raw = await fetch(`${base}/api/results/${job.result.runId}/raw`);
+    assert.equal(raw.status, 200);
+    assert.match(raw.headers.get("content-disposition") ?? "", /attachment/);
   } finally {
     await new Promise<void>((done, reject) =>
       server.close((error) => (error ? reject(error) : done())),

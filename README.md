@@ -96,8 +96,10 @@ then prints the interpreted JSON request and asks for confirmation before making
 
 Supported local interpretation includes:
 
-- explicit three-character airport codes;
-- `major European airports` and `major Australian airports`;
+- explicit three-character airport codes or common city names;
+- comma-separated cities such as `Bangkok, Singapore and Kuala Lumpur`;
+- `major European airports`, `major Australian airports`, `major SE Asian destinations`,
+  and `Asian capitals`;
 - month/year or explicit ISO date ranges;
 - Economy, Premium Economy, Business, and First;
 - fixed or ranged trip lengths in nights.
@@ -116,15 +118,19 @@ Start the browser UI:
 npm run web
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The interface supports:
+Open [http://127.0.0.1:3030](http://127.0.0.1:3030). Use the numeric loopback
+address shown here rather than `localhost`, which may resolve to another local service.
+The interface supports:
 
 - free-text trip requests;
 - conversational clarification for missing details;
 - interpreted-request review before live calls;
 - background status while long searches run;
 - fare-first result cards and booking links;
+- airline, flight-number, schedule, connection, aircraft, and per-direction routing details;
+- a filterable, sortable all-results view with persisted permalinks;
 - recent persisted result history;
-- links to complete JSON results.
+- an optional raw JSON download for debugging.
 
 Use deterministic demo fares while testing the workflow:
 
@@ -133,6 +139,11 @@ npm run web:fixture
 ```
 
 Fixture mode is enforced by the server and disables provider switching in the browser.
+
+Google Flights deep links are rewritten to retain the requested cabin. If a premium-cabin
+link cannot be validated, Flightfinder suppresses it rather than opening an Economy search.
+Mixed-cabin results remain clearly labeled because the discovery provider does not expose
+the cabin flown on each individual segment.
 
 ## Request shape
 

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
+import { cabinCorrectBookingUrl } from "../booking-url.js";
 import type {
   DateDiscoveryRequest,
   Direction,
@@ -58,14 +59,24 @@ function isFlightSegment(value: unknown): boolean {
   const segment = value as Partial<Direction["segments"][number]>;
   return (
     typeof segment.airline === "string" &&
+    (segment.airlineName === null || typeof segment.airlineName === "string") &&
     (segment.operatingAirline === null || typeof segment.operatingAirline === "string") &&
+    (segment.operatingAirlineName === null ||
+      typeof segment.operatingAirlineName === "string") &&
     typeof segment.flightNumber === "string" &&
+    (segment.operatingFlightNumber === null ||
+      typeof segment.operatingFlightNumber === "string") &&
     typeof segment.origin === "string" &&
+    (segment.originName === null || typeof segment.originName === "string") &&
     typeof segment.destination === "string" &&
+    (segment.destinationName === null || typeof segment.destinationName === "string") &&
     typeof segment.departureTime === "string" &&
     typeof segment.arrivalTime === "string" &&
     typeof segment.durationMinutes === "number" &&
-    Number.isFinite(segment.durationMinutes)
+    Number.isFinite(segment.durationMinutes) &&
+    (segment.aircraft === null || typeof segment.aircraft === "string") &&
+    (segment.legroom === null || typeof segment.legroom === "string") &&
+    typeof segment.overnight === "boolean"
   );
 }
 
@@ -294,6 +305,7 @@ export class FliFlightProvider implements FlightProvider {
     }
     const itineraries = response.map((item): Itinerary => {
       const id = fingerprint(item, request.cabin);
+      const bookingUrl = cabinCorrectBookingUrl(item.bookingUrl, request.cabin);
       const displayOffers: Offer[] =
         item.displayedPrice == null
           ? []
@@ -303,7 +315,7 @@ export class FliFlightProvider implements FlightProvider {
                 price: item.displayedPrice,
                 currency: item.currency,
                 fareName: null,
-                bookingUrl: httpUrl(item.bookingUrl),
+                bookingUrl,
                 airlineDirect: false,
                 status: "displayed",
               },
@@ -323,7 +335,7 @@ export class FliFlightProvider implements FlightProvider {
         displayedPrice: item.displayedPrice,
         resolvedPrice: null,
         currency: item.currency,
-        bookingUrl: item.bookingUrl,
+        bookingUrl,
         verificationError: null,
         totalDurationMinutes: item.directions.reduce(
           (sum, direction) => sum + direction.durationMinutes,
@@ -359,6 +371,13 @@ export class FliFlightProvider implements FlightProvider {
       }
       const offers = response
         .filter((offer) => offer.currency === itinerary.currency)
+        .map((offer) => ({
+          ...offer,
+          bookingUrl: cabinCorrectBookingUrl(
+            httpUrl(offer.bookingUrl),
+            itinerary.cabin,
+          ),
+        }))
         .sort((left, right) => left.price - right.price);
       const resolved = offers[0];
       if (!resolved) {

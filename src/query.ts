@@ -15,6 +15,83 @@ export const MAJOR_EUROPEAN_AIRPORTS = [
 ];
 
 export const MAJOR_AUSTRALIAN_AIRPORTS = ["SYD", "MEL", "BNE", "PER", "ADL"];
+export const MAJOR_SOUTHEAST_ASIAN_AIRPORTS = [
+  "SIN",
+  "BKK",
+  "KUL",
+  "CGK",
+  "MNL",
+  "SGN",
+  "HAN",
+  "DPS",
+  "PNH",
+  "VTE",
+];
+export const MAJOR_ASIAN_CAPITAL_AIRPORTS = [
+  "HND",
+  "NRT",
+  "ICN",
+  "PEK",
+  "TPE",
+  "SIN",
+  "BKK",
+  "KUL",
+  "CGK",
+  "MNL",
+  "HAN",
+  "DEL",
+  "KTM",
+  "DAC",
+  "CMB",
+  "PNH",
+  "VTE",
+];
+
+const CITY_AIRPORTS: Record<string, string[]> = {
+  london: ["LHR", "LGW"],
+  paris: ["CDG", "ORY"],
+  frankfurt: ["FRA"],
+  amsterdam: ["AMS"],
+  madrid: ["MAD"],
+  barcelona: ["BCN"],
+  zurich: ["ZRH"],
+  vienna: ["VIE"],
+  copenhagen: ["CPH"],
+  oslo: ["OSL"],
+  stockholm: ["ARN"],
+  helsinki: ["HEL"],
+  rome: ["FCO"],
+  milan: ["MXP"],
+  singapore: ["SIN"],
+  bangkok: ["BKK"],
+  "kuala lumpur": ["KUL"],
+  jakarta: ["CGK"],
+  manila: ["MNL"],
+  hanoi: ["HAN"],
+  "ho chi minh city": ["SGN"],
+  saigon: ["SGN"],
+  bali: ["DPS"],
+  denpasar: ["DPS"],
+  "phnom penh": ["PNH"],
+  vientiane: ["VTE"],
+  "bandar seri begawan": ["BWN"],
+  "dili": ["DIL"],
+  tokyo: ["HND", "NRT"],
+  seoul: ["ICN"],
+  beijing: ["PEK"],
+  taipei: ["TPE"],
+  "hong kong": ["HKG"],
+  "new delhi": ["DEL"],
+  delhi: ["DEL"],
+  kathmandu: ["KTM"],
+  dhaka: ["DAC"],
+  colombo: ["CMB"],
+  sydney: ["SYD"],
+  melbourne: ["MEL"],
+  brisbane: ["BNE"],
+  perth: ["PER"],
+  adelaide: ["ADL"],
+};
 
 const MONTHS = [
   "january",
@@ -53,8 +130,10 @@ export type Clarification = {
 };
 
 const CLARIFICATIONS: Record<ClarificationField, string> = {
-  origins: "Departure airports (IATA codes, or 'major European airports'): ",
-  destinations: "Destination airports (IATA codes, or 'major Australian airports'): ",
+  origins:
+    "Departure cities, airports, or region (for example 'London', 'OSL, CPH', or 'major European airports'): ",
+  destinations:
+    "Destination cities, airports, or region (for example 'Bangkok, Singapore', 'Asian capitals', or 'major SE Asian destinations'): ",
   departureWindow:
     "Departure month or date range (for example 'March 2027' or '2027-03-01..2027-03-31'): ",
   cabin: "Cabin (economy, premium economy, business, or first): ",
@@ -105,23 +184,51 @@ function parseAirportList(value: string): string[] | undefined {
   if (/major\s+australian\s+(?:airports?|hubs?)/i.test(normalized)) {
     return MAJOR_AUSTRALIAN_AIRPORTS;
   }
-  const codes = value
+  if (
+    /major\s+(?:(?:south\s*east|southeast|se)\s+asian)\s+(?:airports?|hubs?|destinations?|capitals?)/i.test(
+      normalized,
+    )
+  ) {
+    return MAJOR_SOUTHEAST_ASIAN_AIRPORTS;
+  }
+  if (/(?:major\s+)?asian\s+capitals?/i.test(normalized)) {
+    return MAJOR_ASIAN_CAPITAL_AIRPORTS;
+  }
+  const codeTokens = value
     .toUpperCase()
     .split(/[\s,]+/)
     .filter(Boolean);
-  return codes.length > 0 && codes.every((code) => /^[A-Z0-9]{3}$/.test(code))
-    ? [...new Set(codes)]
+  if (
+    codeTokens.length > 0 &&
+    codeTokens.every((code) => /^[A-Z0-9]{3}$/.test(code))
+  ) {
+    return [...new Set(codeTokens)];
+  }
+  const locations = value
+    .split(/\s*(?:,|;|\bor\b|\band\b)\s*/i)
+    .map((location) =>
+      location
+        .trim()
+        .toLowerCase()
+        .replace(/^(?:a|an|the)\s+/, "")
+        .replace(/\s+(?:airports?|hubs?)$/, ""),
+    )
+    .filter(Boolean);
+  const airports = locations.flatMap((location) => CITY_AIRPORTS[location] ?? []);
+  return locations.length > 0 &&
+    airports.length > 0 &&
+    locations.every((location) => CITY_AIRPORTS[location] !== undefined)
+    ? [...new Set(airports)]
     : undefined;
 }
 
-function explicitAirports(text: string, preposition: "from" | "to"): string[] | undefined {
-  const match = text.match(
-    new RegExp(
-      `\\b${preposition}\\s+([A-Z0-9]{3}(?:\\s*(?:,|or)\\s*[A-Z0-9]{3})*)\\b`,
-      "i",
-    ),
-  );
-  return match?.[1] ? parseAirportList(match[1].replace(/\bor\b/gi, ",")) : undefined;
+function explicitLocations(text: string, preposition: "from" | "to"): string[] | undefined {
+  const boundary =
+    preposition === "from"
+      ? "(?=\\s+to\\b|\\s+in\\b|\\s+during\\b|\\s+for\\b|$)"
+      : "(?=\\s+in\\b|\\s+during\\b|\\s+for\\b|\\s+departing\\b|\\s+from\\b|$)";
+  const match = text.match(new RegExp(`\\b${preposition}\\s+(.+?)${boundary}`, "i"));
+  return match?.[1] ? parseAirportList(match[1]) : undefined;
 }
 
 export function parseFreeTextQuery(text: string): QueryIntent {
@@ -138,10 +245,17 @@ export function parseFreeTextQuery(text: string): QueryIntent {
 
   const origins = /(?:major\s+european|european\s+major)\s+(?:airports?|hubs?)/i.test(text)
     ? MAJOR_EUROPEAN_AIRPORTS
-    : explicitAirports(text, "from");
-  const destinations = /major\s+australian\s+(?:airports?|hubs?)/i.test(text)
-    ? MAJOR_AUSTRALIAN_AIRPORTS
-    : explicitAirports(text, "to");
+    : explicitLocations(text, "from");
+  const destinations =
+    /major\s+australian\s+(?:airports?|hubs?)/i.test(text)
+      ? MAJOR_AUSTRALIAN_AIRPORTS
+      : /major\s+(?:(?:south\s*east|southeast|se)\s+asian)\s+(?:airports?|hubs?|destinations?|capitals?)/i.test(
+            text,
+          )
+        ? MAJOR_SOUTHEAST_ASIAN_AIRPORTS
+        : /(?:major\s+)?asian\s+capitals?/i.test(text)
+          ? MAJOR_ASIAN_CAPITAL_AIRPORTS
+          : explicitLocations(text, "to");
   const departureWindow = parseDateWindow(text);
   const stayNights = parseStayNights(text);
 

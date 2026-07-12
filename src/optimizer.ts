@@ -65,6 +65,33 @@ function passesConstraints(itinerary: Itinerary, request: SearchRequest): boolea
   );
 }
 
+function verificationOrder(
+  candidates: Itinerary[],
+  request: SearchRequest,
+): Itinerary[] {
+  const byPrice = (left: Itinerary, right: Itinerary) =>
+    (left.displayedPrice ?? left.reconnaissancePrice ?? Number.POSITIVE_INFINITY) -
+    (right.displayedPrice ?? right.reconnaissancePrice ?? Number.POSITIVE_INFINITY);
+  const queues = new Map(
+    request.cabins.map((cabin) => [
+      cabin,
+      candidates.filter((candidate) => candidate.cabin === cabin).sort(byPrice),
+    ]),
+  );
+  const ordered: Itinerary[] = [];
+  while (ordered.length < candidates.length) {
+    let added = false;
+    for (const cabin of request.cabins) {
+      const candidate = queues.get(cabin)?.shift();
+      if (!candidate) continue;
+      ordered.push(candidate);
+      added = true;
+    }
+    if (!added) break;
+  }
+  return ordered;
+}
+
 export async function optimizeFlights(
   request: SearchRequest,
   provider: FlightProvider,
@@ -102,12 +129,10 @@ export async function optimizeFlights(
   let candidates = deduplicate(providerItineraries).filter((item) =>
     passesConstraints(item, request),
   );
-  const verificationOrder = [...candidates].sort(
-    (left, right) =>
-      (left.displayedPrice ?? left.reconnaissancePrice ?? Number.POSITIVE_INFINITY) -
-      (right.displayedPrice ?? right.reconnaissancePrice ?? Number.POSITIVE_INFINITY),
+  const toVerify = verificationOrder(candidates, request).slice(
+    0,
+    plan.verificationBudget,
   );
-  const toVerify = verificationOrder.slice(0, plan.verificationBudget);
   const verified = await parallelMapLimited(
     toVerify,
     Math.min(2, request.search_budget.max_parallel_searches),

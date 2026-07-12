@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  applyClarification,
   clarifyQuery,
+  MAJOR_ASIAN_CAPITAL_AIRPORTS,
   MAJOR_AUSTRALIAN_AIRPORTS,
   MAJOR_EUROPEAN_AIRPORTS,
+  MAJOR_SOUTHEAST_ASIAN_AIRPORTS,
+  nextClarification,
   parseFreeTextQuery,
 } from "../src/query.js";
 
@@ -36,4 +40,37 @@ test("asks only for missing trip length and returns a valid request", async () =
     departure_window: { start: "2027-03-01", end: "2027-03-31" },
     stay_nights: { min: 12, max: 20, step: 1 },
   });
+});
+
+test("understands major Southeast Asian destinations", () => {
+  const intent = parseFreeTextQuery(
+    "Cheapest business class return flight to a major SE Asian destination in March 2027, departing from a major European airport",
+  );
+  assert.deepEqual(intent.origins, MAJOR_EUROPEAN_AIRPORTS);
+  assert.deepEqual(intent.destinations, MAJOR_SOUTHEAST_ASIAN_AIRPORTS);
+  assert.equal(intent.cabin, "BUSINESS");
+  assert.deepEqual(intent.departureWindow, {
+    start: "2027-03-01",
+    end: "2027-03-31",
+  });
+  assert.equal(nextClarification(intent)?.field, "stayNights");
+});
+
+test("resolves city names in queries and clarification answers", () => {
+  const intent = parseFreeTextQuery(
+    "business return from London to Bangkok in March 2027 for 12 nights",
+  );
+  assert.deepEqual(intent.origins, ["LHR", "LGW"]);
+  assert.deepEqual(intent.destinations, ["BKK"]);
+
+  const clarified = applyClarification(
+    {},
+    "destinations",
+    "Bangkok, Singapore and Kuala Lumpur",
+  );
+  assert.deepEqual(clarified.destinations, ["BKK", "SIN", "KUL"]);
+  assert.deepEqual(
+    applyClarification({}, "destinations", "Asian capitals").destinations,
+    MAJOR_ASIAN_CAPITAL_AIRPORTS,
+  );
 });

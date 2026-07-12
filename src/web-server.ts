@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import {
   createServer,
   type IncomingMessage,
@@ -17,7 +17,12 @@ import {
   type Clarification,
   type QueryIntent,
 } from "./query.js";
-import { compactOutput, type CompactOutput } from "./presentation.js";
+import type { SearchOutput } from "./domain.js";
+import {
+  allResultsOutput,
+  compactOutput,
+  type CompactOutput,
+} from "./presentation.js";
 import type { SearchRequest } from "./schema.js";
 import { executeSearch, type ProviderName } from "./search-service.js";
 
@@ -64,8 +69,49 @@ function json(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
   });
   response.end(JSON.stringify(body));
+}
+
+function isStoredSearchOutput(value: unknown): value is SearchOutput {
+  if (!value || typeof value !== "object") return false;
+  const output = value as Partial<SearchOutput>;
+  return (
+    typeof output.runId === "string" &&
+    typeof output.provider === "string" &&
+    typeof output.generatedAt === "string" &&
+    Array.isArray(output.candidates) &&
+    output.recommendations != null &&
+    typeof output.recommendations === "object" &&
+    output.coverage != null &&
+    typeof output.coverage === "object"
+  );
+}
+
+async function readStoredResult(
+  resultsDirectory: string,
+  id: string,
+): Promise<{ output: SearchOutput; contents: string }> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new HttpError(400, "Invalid result id");
+  }
+  const path = resolve(resultsDirectory, `${id}.json`);
+  if (!existsSync(path)) throw new HttpError(404, "Result not found");
+  const metadata = await stat(path);
+  if (metadata.size > 50_000_000) throw new HttpError(413, "Stored result is too large");
+  const contents = await readFile(path, "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents) as unknown;
+  } catch {
+    throw new HttpError(500, "Stored result is corrupt");
+  }
+  if (!isStoredSearchOutput(parsed) || parsed.runId !== id) {
+    throw new HttpError(500, "Stored result has an invalid structure");
+  }
+  return { output: parsed, contents };
 }
 
 async function requestBody(request: IncomingMessage): Promise<unknown> {
@@ -178,20 +224,22 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
         json(response, 200, { defaultProvider, allowProviderOverride });
         return;
       }
-      if (request.method === "GET" && url.pathname.startsWith("/api/results/")) {
-        const id = url.pathname.slice("/api/results/".length);
-        if (!/^[a-f0-9-]+$/i.test(id)) {
-          json(response, 400, { error: "Invalid result id" });
+      const resultMatch = url.pathname.match(
+        /^\/api\/results\/([0-9a-f-]+)(?:\/(raw))?$/i,
+      );
+      if (request.method === "GET" && resultMatch?.[1]) {
+        const stored = await readStoredResult(resultsDirectory, resultMatch[1]);
+        if (resultMatch[2] === "raw") {
+          response.writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "content-disposition": `attachment; filename="flightfinder-${resultMatch[1]}.json"`,
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "no-referrer",
+          });
+          response.end(stored.contents);
           return;
         }
-        const path = resolve(resultsDirectory, `${id}.json`);
-        if (!existsSync(path)) {
-          json(response, 404, { error: "Result not found" });
-          return;
-        }
-        const contents = await readFile(path);
-        response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-        response.end(contents);
+        json(response, 200, allResultsOutput(stored.output));
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/jobs") {
@@ -341,7 +389,7 @@ export function createFlightfinderServer(options: WebServerOptions = {}): Server
 
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : "";
 if (import.meta.url === invokedPath) {
-  const port = Number.parseInt(process.env.PORT ?? "3000", 10);
+  const port = Number.parseInt(process.env.PORT ?? "3030", 10);
   const host = process.env.HOST ?? "127.0.0.1";
   const configuredProvider = process.env.FLIGHTFINDER_PROVIDER;
   const server = createFlightfinderServer({
