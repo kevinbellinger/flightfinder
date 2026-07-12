@@ -41,7 +41,7 @@ function rpcTimeoutMs(): number {
     process.env.FLIGHTFINDER_RPC_TIMEOUT_MS ?? "",
     10,
   );
-  return Number.isFinite(configured) && configured > 0 ? configured : 60_000;
+  return Number.isFinite(configured) && configured > 0 ? configured : 120_000;
 }
 
 function httpUrl(value: string | null): string | null {
@@ -187,7 +187,7 @@ class PythonBridge {
       stdio: ["pipe", "pipe", "pipe"],
       env: {
         ...process.env,
-        FLI_TIMEOUT: process.env.FLI_TIMEOUT ?? "20",
+        FLI_TIMEOUT: process.env.FLI_TIMEOUT ?? "45",
       },
     });
     const lines = createInterface({ input: this.child.stdout });
@@ -239,11 +239,15 @@ class PythonBridge {
     return new Promise((resolvePromise, reject) => {
       const timeout = setTimeout(() => {
         if (!this.pending.delete(id)) return;
-        reject(
-          new Error(
-            `Python provider ${method} call timed out after ${rpcTimeoutMs()} ms`,
-          ),
+        const error = new Error(
+          `Python provider ${method} call timed out after ${rpcTimeoutMs()} ms`,
         );
+        reject(error);
+        this.unavailable = true;
+        this.rejectAll(
+          new Error(`Python provider restarted after a timed-out ${method} call`),
+        );
+        this.child.kill();
       }, rpcTimeoutMs());
       this.pending.set(id, { resolve: resolvePromise, reject, timeout });
       this.child.stdin.write(`${JSON.stringify({ id, method, data })}\n`, (error) => {

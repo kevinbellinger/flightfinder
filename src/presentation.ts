@@ -106,6 +106,21 @@ function effectiveFare(itinerary: Itinerary): number {
   return itinerary.resolvedPrice ?? itinerary.displayedPrice ?? Number.POSITIVE_INFINITY;
 }
 
+function failureReasons(errors: string[]) {
+  const timeoutCount = errors.filter((error) => /timed out/i.test(error)).length;
+  const unsupportedAirportCount = errors.filter((error) =>
+    /unknown IATA airport code/i.test(error),
+  ).length;
+  const otherCount = errors.length - timeoutCount - unsupportedAirportCount;
+  return [
+    ...(timeoutCount ? [{ reason: "Provider timeout", count: timeoutCount }] : []),
+    ...(unsupportedAirportCount
+      ? [{ reason: "Unsupported airport", count: unsupportedAirportCount }]
+      : []),
+    ...(otherCount ? [{ reason: "Other provider error", count: otherCount }] : []),
+  ];
+}
+
 export function allResultsOutput(output: SearchOutput) {
   const candidates = [...output.candidates]
     .sort(
@@ -131,9 +146,11 @@ export function allResultsOutput(output: SearchOutput) {
       verificationOperations: output.coverage.verificationOperations,
       budgetExhausted: output.coverage.budgetExhausted,
       searchedRoutes: output.coverage.searchedRoutes,
+      searchedDatePairs: output.coverage.searchedDatePairs ?? [],
       searchedCabins: output.coverage.searchedCabins,
       warningCount: output.coverage.warnings.length,
       errorCount: output.coverage.errors.length,
+      failureReasons: failureReasons(output.coverage.errors),
     },
     disclaimer: output.disclaimer,
     rawResultsUrl: `/api/results/${output.runId}/raw`,

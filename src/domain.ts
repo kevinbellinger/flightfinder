@@ -170,6 +170,7 @@ export type Coverage = {
   verificationOperations: number;
   budgetExhausted: boolean;
   searchedRoutes: string[];
+  searchedDatePairs: DatePair[];
   searchedCabins: Cabin[];
   errors: string[];
   warnings: string[];

@@ -234,5 +234,5 @@ Displayed fares can disappear before booking. Baggage and seat fees remain expli
 unknown unless a provider resolves them. A `strong_anomaly` is not proof of an airline
 pricing error.
 
-Set `FLIGHTFINDER_RPC_TIMEOUT_MS` to change the 60-second timeout applied to each Python
+Set `FLIGHTFINDER_RPC_TIMEOUT_MS` to change the 120-second timeout applied to each Python
 provider bridge call.

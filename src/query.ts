@@ -24,7 +24,7 @@ export const MAJOR_SOUTHEAST_ASIAN_AIRPORTS = [
   "SGN",
   "HAN",
   "DPS",
-  "PNH",
+  "KTI",
   "VTE",
 ];
 export const MAJOR_ASIAN_CAPITAL_AIRPORTS = [
@@ -43,7 +43,7 @@ export const MAJOR_ASIAN_CAPITAL_AIRPORTS = [
   "KTM",
   "DAC",
   "CMB",
-  "PNH",
+  "KTI",
   "VTE",
 ];
 
@@ -72,7 +72,7 @@ const CITY_AIRPORTS: Record<string, string[]> = {
   saigon: ["SGN"],
   bali: ["DPS"],
   denpasar: ["DPS"],
-  "phnom penh": ["PNH"],
+  "phnom penh": ["KTI"],
   vientiane: ["VTE"],
   "bandar seri begawan": ["BWN"],
   "dili": ["DIL"],

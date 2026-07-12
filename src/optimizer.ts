@@ -196,6 +196,14 @@ export async function optimizeFlights(
         ),
       ),
     ],
+    searchedDatePairs: [
+      ...new Map(
+        plan.tasks.map((task) => [
+          `${task.departure}:${task.return}`,
+          { departure: task.departure, return: task.return },
+        ]),
+      ).values(),
+    ],
     searchedCabins: [...new Set(plan.tasks.map((task) => task.cabin))],
     errors,
     warnings: [...new Set(warnings)],

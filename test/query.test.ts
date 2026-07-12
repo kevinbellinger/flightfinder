@@ -48,6 +48,8 @@ test("understands major Southeast Asian destinations", () => {
   );
   assert.deepEqual(intent.origins, MAJOR_EUROPEAN_AIRPORTS);
   assert.deepEqual(intent.destinations, MAJOR_SOUTHEAST_ASIAN_AIRPORTS);
+  assert.ok(intent.destinations.includes("KTI"));
+  assert.equal(intent.destinations.includes("PNH"), false);
   assert.equal(intent.cabin, "BUSINESS");
   assert.deepEqual(intent.departureWindow, {
     start: "2027-03-01",

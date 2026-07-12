@@ -33,6 +33,34 @@ function dedupeDatePairs(pairs: Array<DatePair & { price: number | null }>) {
   return [...seen.values()];
 }
 
+function selectDiverseDatePairs(
+  pairs: Array<DatePair & { price: number | null }>,
+  limit: number,
+) {
+  const sorted = dedupeDatePairs(pairs).sort(
+    (left, right) =>
+      (left.price ?? Number.POSITIVE_INFINITY) -
+      (right.price ?? Number.POSITIVE_INFINITY),
+  );
+  const selected: typeof sorted = [];
+  const selectedKeys = new Set<string>();
+  const departures = new Set<string>();
+  for (const pair of sorted) {
+    if (departures.has(pair.departure)) continue;
+    selected.push(pair);
+    departures.add(pair.departure);
+    selectedKeys.add(`${pair.departure}:${pair.return}`);
+    if (selected.length >= limit) return selected;
+  }
+  for (const pair of sorted) {
+    const key = `${pair.departure}:${pair.return}`;
+    if (selectedKeys.has(key)) continue;
+    selected.push(pair);
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
 function balancedRoutes(origins: string[], destinations: string[]) {
   return origins.flatMap((_, round) =>
     destinations.map((destination, destinationIndex) => ({
@@ -136,13 +164,10 @@ export async function buildSearchPlan(
     }
     for (const cabin of request.cabins) {
       const candidates = pairsByCabin.get(cabin) ?? [];
-      let distinct = dedupeDatePairs(candidates)
-        .sort(
-          (left, right) =>
-            (left.price ?? Number.POSITIVE_INFINITY) -
-            (right.price ?? Number.POSITIVE_INFINITY),
-        )
-        .slice(0, request.search_budget.max_date_candidates);
+      let distinct = selectDiverseDatePairs(
+        candidates,
+        request.search_budget.max_date_candidates,
+      );
       if (distinct.length === 0) {
         const window = request.trip.dates.departure_window;
         const fallbackDates = [...new Set([window.start, window.end])];
@@ -172,13 +197,16 @@ export async function buildSearchPlan(
     Math.floor(availableOperations / 2),
   );
   const remainingBudget = availableOperations - reservedVerificationOperations;
-  const allTasks: SearchTask[] = [];
   const routes = balancedRoutes(request.origins, request.destinations);
   const datePairCount = [...pairsByCabin.values()].reduce(
     (sum, pairs) => sum + pairs.length,
     0,
   );
   const useGroupedRoutes = routes.length * datePairCount > remainingBudget;
+  const taskStrata = new Map<
+    SearchRequest["cabins"][number],
+    Array<{ reconnaissancePrice: number | null; tasks: SearchTask[] }>
+  >(request.cabins.map((cabin) => [cabin, []]));
   for (const cabin of request.cabins) {
     const pairs = pairsByCabin.get(cabin) ?? [];
     for (const pair of pairs) {
@@ -193,36 +221,43 @@ export async function buildSearchPlan(
             origins: [route.origin],
             destinations: [route.destination],
           }));
-      for (const route of taskRoutes) {
-        allTasks.push({
+      taskStrata.get(cabin)?.push({
+        reconnaissancePrice: pair.price,
+        tasks: taskRoutes.map((route) => ({
           origins: route.origins,
           destinations: route.destinations,
           departure: pair.departure,
           return: pair.return,
           cabin,
           reconnaissancePrice: pair.price,
-        });
-      }
+        })),
+      });
     }
+    taskStrata
+      .get(cabin)
+      ?.sort(
+        (left, right) =>
+          (left.reconnaissancePrice ?? Number.POSITIVE_INFINITY) -
+          (right.reconnaissancePrice ?? Number.POSITIVE_INFINITY),
+      );
   }
 
-  const queues = new Map(
-    request.cabins.map((cabin) => [
-      cabin,
-      allTasks
-        .filter((task) => task.cabin === cabin)
-        .sort(
-          (left, right) =>
-            (left.reconnaissancePrice ?? Number.POSITIVE_INFINITY) -
-            (right.reconnaissancePrice ?? Number.POSITIVE_INFINITY),
-        ),
-    ]),
+  const stratumCursor = new Map(
+    request.cabins.map((cabin) => [cabin, 0]),
   );
   const selectedTasks: SearchTask[] = [];
   while (selectedTasks.length < remainingBudget) {
     let added = false;
     for (const cabin of request.cabins) {
-      const task = queues.get(cabin)?.shift();
+      const strata = taskStrata.get(cabin) ?? [];
+      let task: SearchTask | undefined;
+      for (let attempt = 0; attempt < strata.length; attempt++) {
+        const cursor = stratumCursor.get(cabin) ?? 0;
+        const stratum = strata[cursor % strata.length];
+        stratumCursor.set(cabin, cursor + 1);
+        task = stratum?.tasks.shift();
+        if (task) break;
+      }
       if (!task) continue;
       selectedTasks.push(task);
       added = true;

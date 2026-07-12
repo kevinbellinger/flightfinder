@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { optimizeFlights } from "../src/optimizer.js";
+import { buildSearchPlan } from "../src/planner.js";
 import { FixtureFlightProvider } from "../src/provider/fixture.js";
 import { parseSearchRequest } from "../src/schema.js";
 import { ObservationStore } from "../src/storage.js";
@@ -240,4 +241,41 @@ test("balances verification across requested cabins", async () => {
   } finally {
     store.close();
   }
+});
+
+test("allocates flexible search tasks across date candidates before repeating routes", async () => {
+  class PredictableDiscoveryProvider extends FixtureFlightProvider {
+    override async discoverDates(request: Parameters<FixtureFlightProvider["discoverDates"]>[0]) {
+      return Array.from({ length: 4 }, (_, index) => ({
+        departure: future(30 + index),
+        return: future(30 + index + request.stayNights),
+        price: 1_000 + index * 100 + request.stayNights,
+        currency: request.currency,
+      }));
+    }
+  }
+  const request = parseSearchRequest({
+    origins: ["LHR", "CDG"],
+    destinations: ["SIN", "BKK", "KUL", "CGK"],
+    trip: {
+      type: "round_trip",
+      dates: {
+        mode: "flexible",
+        departure_window: { start: future(30), end: future(33) },
+        stay_nights: { min: 5, max: 6, step: 1 },
+      },
+    },
+    cabins: ["BUSINESS"],
+    search_budget: {
+      max_operations: 10,
+      max_parallel_searches: 1,
+      max_date_candidates: 4,
+      results_per_search: 1,
+      verify_top: 1,
+    },
+  });
+  const plan = await buildSearchPlan(request, new PredictableDiscoveryProvider());
+  assert.equal(plan.tasks.length, 7);
+  assert.equal(new Set(plan.tasks.slice(0, 4).map((task) => task.departure)).size, 4);
+  assert.equal(new Set(plan.tasks.map((task) => task.departure)).size, 4);
 });
