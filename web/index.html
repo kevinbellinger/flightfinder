@@ -845,6 +845,13 @@
 
       elements.interpret.addEventListener("click", begin);
       elements["answer-form"].addEventListener("submit", answer);
+      elements.query.addEventListener("input", () => {
+        if (!currentJob || currentJob.status === "running") return;
+        currentJob = null;
+        clear(elements.conversation);
+        elements["answer-form"].classList.add("hidden");
+        elements.preview.classList.add("hidden");
+      });
       window.addEventListener("popstate", () => {
         const runId = new URLSearchParams(location.search).get("result");
         if (runId) loadAllResults(runId, false);

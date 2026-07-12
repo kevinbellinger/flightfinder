@@ -46,6 +46,28 @@ export const MAJOR_ASIAN_CAPITAL_AIRPORTS = [
   "KTI",
   "VTE",
 ];
+export const MAJOR_ASIAN_AIRPORTS = [
+  "HND",
+  "NRT",
+  "ICN",
+  "PEK",
+  "PVG",
+  "HKG",
+  "TPE",
+  "SIN",
+  "BKK",
+  "KUL",
+  "CGK",
+  "MNL",
+  "SGN",
+  "HAN",
+  "DPS",
+  "DEL",
+  "BOM",
+  "CMB",
+  "KTM",
+  "DAC",
+];
 
 const CITY_AIRPORTS: Record<string, string[]> = {
   london: ["LHR", "LGW"],
@@ -133,7 +155,7 @@ const CLARIFICATIONS: Record<ClarificationField, string> = {
   origins:
     "Departure cities, airports, or region (for example 'London', 'OSL, CPH', or 'major European airports'): ",
   destinations:
-    "Destination cities, airports, or region (for example 'Bangkok, Singapore', 'Asian capitals', or 'major SE Asian destinations'): ",
+    "Destination cities, airports, or region (for example 'Bangkok, Singapore', 'major Asian airports', or 'major SE Asian destinations'): ",
   departureWindow:
     "Departure month or date range (for example 'March 2027' or '2027-03-01..2027-03-31'): ",
   cabin: "Cabin (economy, premium economy, business, or first): ",
@@ -149,6 +171,31 @@ function parseDateWindow(text: string): QueryIntent["departureWindow"] {
     /(\d{4}-\d{2}-\d{2})\s*(?:\.\.|to|through|-)\s*(\d{4}-\d{2}-\d{2})/i,
   );
   if (range?.[1] && range[2]) return { start: range[1], end: range[2] };
+
+  const qualifiedMonth = text.match(
+    new RegExp(
+      `\\b(early|mid|middle\\s+of|late)[-\\s]+(${MONTHS.join("|")})\\s+(20\\d{2})\\b`,
+      "i",
+    ),
+  );
+  if (qualifiedMonth?.[1] && qualifiedMonth[2] && qualifiedMonth[3]) {
+    const qualifier = qualifiedMonth[1].toLowerCase();
+    const monthIndex = MONTHS.indexOf(
+      qualifiedMonth[2].toLowerCase() as (typeof MONTHS)[number],
+    );
+    const year = Number.parseInt(qualifiedMonth[3], 10);
+    const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    const [startDay, endDay] =
+      qualifier === "early"
+        ? [1, 10]
+        : qualifier === "late"
+          ? [21, lastDay]
+          : [11, 20];
+    return {
+      start: isoDate(year, monthIndex, startDay),
+      end: isoDate(year, monthIndex, endDay),
+    };
+  }
 
   const monthMatch = text.match(
     new RegExp(`\\b(${MONTHS.join("|")})\\s+(20\\d{2})\\b`, "i"),
@@ -190,6 +237,9 @@ function parseAirportList(value: string): string[] | undefined {
     )
   ) {
     return MAJOR_SOUTHEAST_ASIAN_AIRPORTS;
+  }
+  if (/major\s+asian\s+(?:airports?|hubs?|destinations?)/i.test(normalized)) {
+    return MAJOR_ASIAN_AIRPORTS;
   }
   if (/(?:major\s+)?asian\s+capitals?/i.test(normalized)) {
     return MAJOR_ASIAN_CAPITAL_AIRPORTS;
@@ -253,9 +303,11 @@ export function parseFreeTextQuery(text: string): QueryIntent {
             text,
           )
         ? MAJOR_SOUTHEAST_ASIAN_AIRPORTS
-        : /(?:major\s+)?asian\s+capitals?/i.test(text)
-          ? MAJOR_ASIAN_CAPITAL_AIRPORTS
-          : explicitLocations(text, "to");
+        : /major\s+asian\s+(?:airports?|hubs?|destinations?)/i.test(text)
+          ? MAJOR_ASIAN_AIRPORTS
+          : /(?:major\s+)?asian\s+capitals?/i.test(text)
+            ? MAJOR_ASIAN_CAPITAL_AIRPORTS
+            : explicitLocations(text, "to");
   const departureWindow = parseDateWindow(text);
   const stayNights = parseStayNights(text);
 

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   applyClarification,
   clarifyQuery,
+  MAJOR_ASIAN_AIRPORTS,
   MAJOR_ASIAN_CAPITAL_AIRPORTS,
   MAJOR_AUSTRALIAN_AIRPORTS,
   MAJOR_EUROPEAN_AIRPORTS,
@@ -74,5 +75,26 @@ test("resolves city names in queries and clarification answers", () => {
   assert.deepEqual(
     applyClarification({}, "destinations", "Asian capitals").destinations,
     MAJOR_ASIAN_CAPITAL_AIRPORTS,
+  );
+});
+
+test("narrows qualified month windows and resolves major Asia-wide airports", () => {
+  const intent = parseFreeTextQuery(
+    "Cheapest business class return flight to a major Asian airport in mid-March 2027, departing from a major European airport",
+  );
+  assert.deepEqual(intent.destinations, MAJOR_ASIAN_AIRPORTS);
+  assert.deepEqual(intent.departureWindow, {
+    start: "2027-03-11",
+    end: "2027-03-20",
+  });
+  assert.equal(nextClarification(intent)?.field, "stayNights");
+
+  assert.deepEqual(
+    parseFreeTextQuery("economy from Oslo to Singapore in early April 2027").departureWindow,
+    { start: "2027-04-01", end: "2027-04-10" },
+  );
+  assert.deepEqual(
+    parseFreeTextQuery("economy from Oslo to Singapore in late February 2027").departureWindow,
+    { start: "2027-02-21", end: "2027-02-28" },
   );
 });

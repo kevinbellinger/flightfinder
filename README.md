@@ -101,6 +101,7 @@ Supported local interpretation includes:
 - `major European airports`, `major Australian airports`, `major SE Asian destinations`,
   and `Asian capitals`;
 - month/year or explicit ISO date ranges;
+- `early`, `mid`, and `late` month qualifiers (for example `mid-March 2027`);
 - Economy, Premium Economy, Business, and First;
 - fixed or ranged trip lengths in nights.
 
