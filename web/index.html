@@ -468,6 +468,30 @@
           text("div", coverageText, "coverage"),
           actions,
         );
+        if (coverage.failedSearchTasks) {
+          const timeoutCount = (coverage.errors || []).filter(error =>
+            /timed out/i.test(error)
+          ).length;
+          const airportCount = (coverage.errors || []).filter(error =>
+            /unknown IATA airport code/i.test(error)
+          ).length;
+          const reasons = [
+            timeoutCount ? `${timeoutCount} provider timeouts` : "",
+            airportCount ? `${airportCount} unsupported-airport errors` : "",
+          ].filter(Boolean);
+          if (reasons.length) {
+            footer.append(text("div", `Failures: ${reasons.join(" · ")}`, "notice"));
+          }
+        }
+        if (coverage.searchedDatePairs?.length) {
+          footer.append(
+            text(
+              "div",
+              `${coverage.searchedDatePairs.length} distinct date pairs searched`,
+              "segment-meta",
+            ),
+          );
+        }
         elements.results.append(footer);
       }
 
@@ -623,6 +647,28 @@
             `${coverage.completedSearchTasks}/${coverage.plannedSearchTasks} planned searches completed · ${coverage.failedSearchTasks} failed · ${coverage.verificationOperations} fares verified`,
           ),
         );
+        if (coverage.searchedDatePairs?.length) {
+          footer.append(
+            text(
+              "div",
+              `${coverage.searchedDatePairs.length} distinct date pairs searched: ${coverage.searchedDatePairs
+                .map(pair => `${date(pair.departure)}–${date(pair.return)}`)
+                .join(", ")}`,
+              "segment-meta",
+            ),
+          );
+        }
+        if (coverage.failureReasons?.length) {
+          footer.append(
+            text(
+              "div",
+              `Failures: ${coverage.failureReasons
+                .map(reason => `${reason.count} ${reason.reason.toLowerCase()}${reason.count === 1 ? "" : "s"}`)
+                .join(" · ")}`,
+              "notice",
+            ),
+          );
+        }
         if (coverage.budgetExhausted) {
           footer.append(
             text(
